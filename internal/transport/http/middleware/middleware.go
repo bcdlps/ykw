@@ -1,10 +1,10 @@
 package middleware
 
 import (
+	"bcdlps/ykw/internal/transport/http/response"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -108,6 +108,7 @@ func Recover() func(http.Handler) http.Handler {
 				if rec == nil {
 					return
 				}
+
 				if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(rec)
 				}
@@ -121,26 +122,27 @@ func Recover() func(http.Handler) http.Handler {
 
 				if rw, ok := w.(*statusResponseWriter); ok {
 					if !rw.wroteHeader {
-						writeInternalServerErrorJSON(rw)
+						response.Fail(
+							rw,
+							http.StatusInternalServerError,
+							"internal server error",
+						)
 					}
 					return
 				}
+
 				if w.Header().Get("Content-Type") == "" {
-					writeInternalServerErrorJSON(w)
+					response.Fail(
+						w,
+						http.StatusInternalServerError,
+						"internal server error",
+					)
 				}
 			}()
 
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func writeInternalServerErrorJSON(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusInternalServerError)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"error": "internal server error",
-	})
 }
 
 func MaxBodySize(maxBytes int64) func(http.Handler) http.Handler {

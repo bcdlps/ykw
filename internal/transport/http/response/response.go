@@ -1,25 +1,30 @@
 package response
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
+
+	"bcdlps/ykw/internal/transport/http/response/code"
 )
 
 type Envelope struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    any    `json:"data,omitempty"`
+	Status  bool      `json:"status"`
+	Code    code.Code `json:"code"`
+	Message string    `json:"message"`
+	Data    any       `json:"data,omitzero"`
 }
 
 func JSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+
+	_ = json.MarshalWrite(w, payload)
 }
 
 func OK(w http.ResponseWriter, data any) {
 	JSON(w, http.StatusOK, Envelope{
-		Code:    0,
+		Status:  true,
+		Code:    code.CodeOK,
 		Message: "ok",
 		Data:    data,
 	})
@@ -27,18 +32,40 @@ func OK(w http.ResponseWriter, data any) {
 
 func OKMsg(w http.ResponseWriter, message string) {
 	JSON(w, http.StatusOK, Envelope{
-		Code:    0,
+		Status:  true,
+		Code:    code.CodeOK,
 		Message: message,
 	})
 }
 
-func Fail(w http.ResponseWriter, httpStatus, code int, message string) {
+func Fail(w http.ResponseWriter, httpStatus int, message string) {
+	FailWithCode(w, httpStatus, code.CodeFail, message)
+}
+
+func FailWithCode(w http.ResponseWriter, httpStatus int, c code.Code, message string) {
 	JSON(w, httpStatus, Envelope{
-		Code:    code,
+		Status:  false,
+		Code:    c,
 		Message: message,
 	})
 }
 
-func FailMsg(w http.ResponseWriter, httpStatus int, message string) {
-	Fail(w, httpStatus, httpStatus, message)
+func BadRequest(w http.ResponseWriter, message string) {
+	Fail(w, http.StatusBadRequest, message)
+}
+
+func Unauthorized(w http.ResponseWriter, message string) {
+	Fail(w, http.StatusUnauthorized, message)
+}
+
+func Forbidden(w http.ResponseWriter, message string) {
+	Fail(w, http.StatusForbidden, message)
+}
+
+func NotFound(w http.ResponseWriter, message string) {
+	Fail(w, http.StatusNotFound, message)
+}
+
+func InternalServerError(w http.ResponseWriter, message string) {
+	Fail(w, http.StatusInternalServerError, message)
 }

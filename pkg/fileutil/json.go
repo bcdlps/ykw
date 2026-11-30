@@ -1,18 +1,50 @@
 package fileutil
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"time"
+)
+
+var durationMarshalers = json.MarshalToFunc[time.Duration](
+	func(enc *jsontext.Encoder, d time.Duration) error {
+		return enc.WriteToken(jsontext.String(d.String()))
+	},
+)
+
+var durationUnmarshalers = json.UnmarshalFromFunc(
+	func(dec *jsontext.Decoder, d *time.Duration) error {
+		value, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+
+		var s string
+		if err := json.Unmarshal(value, &s); err != nil {
+			return fmt.Errorf("duration must be a string: %w", err)
+		}
+
+		v, err := time.ParseDuration(s)
+		if err != nil {
+			return fmt.Errorf("invalid duration %q: %w", s, err)
+		}
+
+		*d = v
+		return nil
+	},
 )
 
 func isNilPointer(v any) bool {
 	if v == nil {
 		return false
 	}
+
 	rv := reflect.ValueOf(v)
 	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
@@ -25,10 +57,15 @@ func WriteJSON[T any](path string, v T) error {
 		return errors.New("value can't be a nil pointer")
 	}
 
-	data, err := json.MarshalIndent(v, "", "  ")
+	data, err := json.Marshal(
+		v,
+		jsontext.WithIndent("  "),
+		json.WithMarshalers(durationMarshalers),
+	)
 	if err != nil {
 		return fmt.Errorf("marshal json failed: %w", err)
 	}
+
 	data = append(data, '\n')
 
 	dir := filepath.Dir(path)
@@ -42,6 +79,7 @@ func WriteJSON[T any](path string, v T) error {
 	if err != nil {
 		return fmt.Errorf("create temp file in %q failed: %w", dir, err)
 	}
+
 	tmpName := tmpFile.Name()
 
 	cleanup := func() {
@@ -91,9 +129,17 @@ func ReadJSON[T any](path string, dst *T) error {
 		return fmt.Errorf("read json file %q failed: %w", path, err)
 	}
 
-	if err := json.Unmarshal(data, dst); err != nil {
+	if err := json.Unmarshal(
+		data,
+		dst,
+		json.WithUnmarshalers(durationUnmarshalers),
+	); err != nil {
 		return fmt.Errorf("unmarshal json from %q failed: %w", path, err)
 	}
 
 	return nil
+}
+
+func ParseInt64(s string) (int64, error) {
+	return strconv.ParseInt(s, 10, 64)
 }
