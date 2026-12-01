@@ -1,0 +1,98 @@
+version: 2
+
+sql:
+  - engine: mysql
+    schema: db/migrations/mysql/
+    queries: db/queries/mysql/
+    gen:
+      go:
+        package: sqlc
+        out: internal/db/sqlc/mysql
+        emit_json_tags: true
+        emit_pointers_for_null_types: true
+        overrides:
+          # user
+          - column: user.uuid
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+          - column: user.status
+            go_type: bool
+          - column: user.is_admin
+            go_type: bool
+          - column: user.last_login_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+          - column: user.deleted_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+
+          # app
+          - column: app.client_secret_hash
+            go_type:
+              type: "[]byte"
+              pointer: false
+          - column: app.type
+            go_type:
+              import: bcdlps/ykw/internal/enum
+              package: enum
+              type: AppType
+          - column: app.status
+            go_type: bool
+          - column: app.deleted_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+
+          # keypair
+          - column: keypair.kid
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+          - column: keypair.algorithm
+            go_type:
+              import: bcdlps/ykw/internal/enum
+              package: enum
+              type: KeypairAlgorithm
+          - column: keypair.status
+            go_type:
+              import: bcdlps/ykw/internal/enum
+              package: enum
+              type: KeypairStatus
+          - column: keypair.retired_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+
+          # session
+          - column: session.identity
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+          - column: session.auth_method
+            go_type:
+              import: bcdlps/ykw/internal/enum
+              package: enum
+              type: SessionAuthMethod
+          - column: session.last_active_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+
+          # refresh_token
+          - column: refresh_token.jti
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+          - column: refresh_token.used_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true

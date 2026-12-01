@@ -40,3 +40,6 @@ go.work.sum
 
 # wire
 /internal/wire/*_gen.go
+
+# sqlc
+/internal/db/sqlc
