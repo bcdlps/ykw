@@ -2,6 +2,7 @@ package main
 
 import (
 	"bcdlps/ykw/internal/conf"
+	"bcdlps/ykw/internal/daemon"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,17 +13,23 @@ import (
 	"text/tabwriter"
 )
 
-const (
-	pidFilePath = "data/daemon/ykw.pid"
-	logFilePath = "data/logs/ykw.log"
-)
-
 type cliOptions struct {
+	init    bool
 	server  bool
 	start   bool
 	stop    bool
 	restart bool
 	status  bool
+	reload  bool
+	secret  string
+}
+
+type modeCommand struct {
+	name   string
+	usage  string
+	target *bool
+	run    func() error
+	noExit bool
 }
 
 func main() {
@@ -33,26 +40,100 @@ func main() {
 		os.Exit(1)
 	}
 
-	switch {
-	case opts.server:
-		runServerForeground()
-	case opts.start:
-		if err := startDaemon(); err != nil {
-			log.Fatalf("start failed: %v", err)
+	if opts.secret != "" {
+		if err := runRotateSecret(opts.secret); err != nil {
+			log.Fatalf("secret failed: %v", err)
 		}
-	case opts.stop:
-		if err := stopDaemon(); err != nil {
-			log.Fatalf("stop failed: %v", err)
-		}
-	case opts.restart:
-		if err := restartDaemon(); err != nil {
-			log.Fatalf("restart failed: %v", err)
-		}
-	case opts.status:
-		printDaemonStatus()
-	default:
-		printUsage()
+		return
 	}
+
+	for _, cmd := range modeCommands(&opts) {
+		if !*cmd.target {
+			continue
+		}
+		if cmd.run == nil {
+			return
+		}
+		if err := cmd.run(); err != nil {
+			if cmd.noExit {
+				return
+			}
+			log.Fatalf("%s failed: %v", cmd.name, err)
+		}
+		return
+	}
+
+	printUsage()
+}
+
+func modeCommands(opts *cliOptions) []modeCommand {
+	return []modeCommand{
+		{
+			name:   "init",
+			usage:  "initialize admin user, key pair, and system info",
+			target: &opts.init,
+			run:    runInit,
+		},
+		{
+			name:   "server",
+			usage:  "run in foreground with interactive shell",
+			target: &opts.server,
+			run: func() error {
+				runServerForeground()
+				return nil
+			},
+		},
+		{
+			name:   "start",
+			usage:  "start in background",
+			target: &opts.start,
+			run:    daemon.StartDaemon,
+		},
+		{
+			name:   "stop",
+			usage:  "stop background process",
+			target: &opts.stop,
+			run:    daemon.StopDaemon,
+		},
+		{
+			name:   "restart",
+			usage:  "restart background process",
+			target: &opts.restart,
+			run:    daemon.RestartDaemon,
+		},
+		{
+			name:   "status",
+			usage:  "check if it's running",
+			target: &opts.status,
+			run: func() error {
+				daemon.PrintDaemonStatus()
+				return nil
+			},
+			noExit: true,
+		},
+		{
+			name:   "reload",
+			usage:  "reload configuration",
+			target: &opts.reload,
+			run:    runReloadCLI,
+		},
+	}
+}
+
+func runReloadCLI() error {
+	if pid, running := daemon.ReadRunningPID(); running {
+		if err := daemon.SignalReloadProcess(pid); err != nil {
+			return err
+		}
+		fmt.Printf("sent SIGHUP to running process (pid=%d)\n", pid)
+		return nil
+	}
+
+	if err := conf.Reload(); err != nil {
+		return err
+	}
+	fmt.Println("config reloaded")
+	return nil
 }
 
 func parseArgs(args []string) (cliOptions, error) {
@@ -61,11 +142,11 @@ func parseArgs(args []string) (cliOptions, error) {
 	fs := flag.NewFlagSet("ykw", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
-	fs.BoolVar(&opts.server, "server", false, "run server in foreground")
-	fs.BoolVar(&opts.start, "start", false, "start daemon in background")
-	fs.BoolVar(&opts.stop, "stop", false, "stop background daemon")
-	fs.BoolVar(&opts.restart, "restart", false, "restart background daemon")
-	fs.BoolVar(&opts.status, "status", false, "show daemon status")
+	cmds := modeCommands(&opts)
+	for i := range cmds {
+		fs.BoolVar(cmds[i].target, cmds[i].name, false, cmds[i].usage)
+	}
+	fs.StringVar(&opts.secret, "secret", "", "rotate secrets: cookie, jwt, hash, crypto, or all")
 	fs.BoolVar(&conf.Debug, "debug", false, "enable debug logs (server mode only)")
 
 	if err := fs.Parse(args); err != nil {
@@ -75,17 +156,20 @@ func parseArgs(args []string) (cliOptions, error) {
 		return opts, fmt.Errorf("unexpected args: %s", strings.Join(fs.Args(), " "))
 	}
 
-	modeCount := 0
-	for _, b := range []bool{opts.server, opts.start, opts.stop, opts.restart, opts.status} {
-		if b {
-			modeCount++
+	var selected []string
+	for _, cmd := range cmds {
+		if *cmd.target {
+			selected = append(selected, "-"+cmd.name)
 		}
 	}
-	if modeCount > 1 {
-		return opts, errors.New("pick only one of -server, -start, -stop, -restart, or -status")
+	if opts.secret != "" {
+		selected = append(selected, "-secret")
+	}
+	if len(selected) > 1 {
+		return opts, fmt.Errorf("pick only one of %s", strings.Join(selected, ", "))
 	}
 	if conf.Debug && !opts.server {
-		return opts, errors.New("--debug only works with -server")
+		return opts, errors.New("-debug only works with -server")
 	}
 
 	return opts, nil
@@ -98,16 +182,20 @@ func printUsage() {
 func printUsageTo(out io.Writer) {
 	_, _ = fmt.Fprintln(out, "Usage:")
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "  ykw -server [--debug]\trun in foreground with interactive shell")
+	_, _ = fmt.Fprintln(w, "  ykw -init\tinitialize admin user, key pair, and system info")
+	_, _ = fmt.Fprintln(w, "  ykw -server [-debug]\trun in foreground with interactive shell")
 	_, _ = fmt.Fprintln(w, "  ykw -start\tstart in background")
 	_, _ = fmt.Fprintln(w, "  ykw -stop\tstop background process")
 	_, _ = fmt.Fprintln(w, "  ykw -restart\trestart background process")
 	_, _ = fmt.Fprintln(w, "  ykw -status\tcheck if it's running")
+	_, _ = fmt.Fprintln(w, "  ykw -reload\treload configuration")
+	_, _ = fmt.Fprintln(w, "  ykw -secret <target>\trotate secrets (cookie|jwt|hash|crypto|all)")
 	_ = w.Flush()
 
 	_, _ = fmt.Fprintln(out, "\nCommands (foreground):")
 	w = tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "  status\tshow pid and debug flag")
+	_, _ = fmt.Fprintln(w, "  reload\treload configuration in foreground")
 	_, _ = fmt.Fprintln(w, "  help\tshow commands")
 	_, _ = fmt.Fprintln(w, "  quit / exit / stop\tstop server")
 	_ = w.Flush()

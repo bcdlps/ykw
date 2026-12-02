@@ -1,6 +1,7 @@
 package fileutil
 
 import (
+	"bcdlps/ykw/pkg/jsonutil"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -9,35 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"time"
-)
-
-var durationMarshalers = json.MarshalToFunc[time.Duration](
-	func(enc *jsontext.Encoder, d time.Duration) error {
-		return enc.WriteToken(jsontext.String(d.String()))
-	},
-)
-
-var durationUnmarshalers = json.UnmarshalFromFunc(
-	func(dec *jsontext.Decoder, d *time.Duration) error {
-		value, err := dec.ReadValue()
-		if err != nil {
-			return err
-		}
-
-		var s string
-		if err := json.Unmarshal(value, &s); err != nil {
-			return fmt.Errorf("duration must be a string: %w", err)
-		}
-
-		v, err := time.ParseDuration(s)
-		if err != nil {
-			return fmt.Errorf("invalid duration %q: %w", s, err)
-		}
-
-		*d = v
-		return nil
-	},
 )
 
 func isNilPointer(v any) bool {
@@ -60,7 +32,7 @@ func WriteJSON[T any](path string, v T) error {
 	data, err := json.Marshal(
 		v,
 		jsontext.WithIndent("  "),
-		json.WithMarshalers(durationMarshalers),
+		json.WithMarshalers(jsonutil.DurationMarshalers),
 	)
 	if err != nil {
 		return fmt.Errorf("marshal json failed: %w", err)
@@ -132,7 +104,7 @@ func ReadJSON[T any](path string, dst *T) error {
 	if err := json.Unmarshal(
 		data,
 		dst,
-		json.WithUnmarshalers(durationUnmarshalers),
+		json.WithUnmarshalers(jsonutil.DurationUnmarshalers),
 	); err != nil {
 		return fmt.Errorf("unmarshal json from %q failed: %w", path, err)
 	}

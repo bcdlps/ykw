@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package daemon
 
 import (
 	"bcdlps/ykw/internal/conf"
@@ -9,17 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 )
 
-func startDaemon() error {
-	if pid, running := readRunningPID(); running {
+func StartDaemon() error {
+	if pid, running := ReadRunningPID(); running {
 		return fmt.Errorf("already running (pid=%d)", pid)
 	}
-	removePIDFile()
+	RemovePIDFile()
 
 	if err := os.MkdirAll(filepath.Dir(pidFilePath), 0755); err != nil {
 		return fmt.Errorf("mkdir pid dir: %w", err)
@@ -41,7 +39,7 @@ func startDaemon() error {
 
 	args := []string{"-server"}
 	if conf.Debug {
-		args = append(args, "--debug")
+		args = append(args, "-debug")
 	}
 
 	cmd := exec.Command(exe, args...)
@@ -58,14 +56,14 @@ func startDaemon() error {
 	}
 	_ = logFile.Close()
 
-	if err := writePIDFile(cmd.Process.Pid); err != nil {
+	if err := WritePIDFile(cmd.Process.Pid); err != nil {
 		_ = cmd.Process.Kill()
 		return fmt.Errorf("write pid file: %w", err)
 	}
 
 	time.Sleep(200 * time.Millisecond)
 	if !isProcessAlive(cmd.Process.Pid) {
-		removePIDFile()
+		RemovePIDFile()
 		return fmt.Errorf("exited right away; check %s", logFilePath)
 	}
 
@@ -73,23 +71,23 @@ func startDaemon() error {
 	return nil
 }
 
-func stopDaemon() error {
-	pid, running := readRunningPID()
+func StopDaemon() error {
+	pid, running := ReadRunningPID()
 	if !running {
-		removePIDFile()
+		RemovePIDFile()
 		fmt.Println("not running")
 		return nil
 	}
 
 	proc, err := os.FindProcess(pid)
 	if err != nil {
-		removePIDFile()
+		RemovePIDFile()
 		return fmt.Errorf("find process %d: %w", pid, err)
 	}
 
 	if err := proc.Signal(syscall.SIGTERM); err != nil {
 		if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH) {
-			removePIDFile()
+			RemovePIDFile()
 			fmt.Println("already exited, cleaned stale pid file")
 			return nil
 		}
@@ -99,7 +97,7 @@ func stopDaemon() error {
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if !isProcessAlive(pid) {
-			removePIDFile()
+			RemovePIDFile()
 			fmt.Printf("stopped (pid=%d)\n", pid)
 			return nil
 		}
@@ -109,79 +107,20 @@ func stopDaemon() error {
 	return fmt.Errorf("timed out waiting for pid %d to exit", pid)
 }
 
-func restartDaemon() error {
-	if err := stopDaemon(); err != nil {
+func RestartDaemon() error {
+	if err := StopDaemon(); err != nil {
 		return err
 	}
-	return startDaemon()
+	return StartDaemon()
 }
 
-func printDaemonStatus() {
-	pid, running := readRunningPID()
+func PrintDaemonStatus() {
+	pid, running := ReadRunningPID()
 	if running {
 		fmt.Printf("running (pid=%d), logs: %s\n", pid, logFilePath)
 		return
 	}
 
-	removePIDFile()
+	RemovePIDFile()
 	fmt.Println("not running")
-}
-
-func writePIDFile(pid int) error {
-	dir := filepath.Dir(pidFilePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-
-	tmpFile, err := os.CreateTemp(dir, ".ykw.pid.*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmpFile.Name()
-
-	if _, err := tmpFile.WriteString(strconv.Itoa(pid) + "\n"); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, pidFilePath); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	return nil
-}
-
-func removePIDFile() {
-	_ = os.Remove(pidFilePath)
-}
-
-func readRunningPID() (int, bool) {
-	data, err := os.ReadFile(pidFilePath)
-	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 0 {
-		return 0, false
-	}
-	if !isProcessAlive(pid) {
-		return pid, false
-	}
-	return pid, true
-}
-
-func isProcessAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = proc.Signal(syscall.Signal(0))
-	return err == nil || errors.Is(err, syscall.EPERM)
 }

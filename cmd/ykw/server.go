@@ -3,8 +3,8 @@ package main
 import (
 	"bcdlps/ykw/internal/bootstrap"
 	"bcdlps/ykw/internal/conf"
+	"bcdlps/ykw/internal/daemon"
 	"bufio"
-	"context"
 	"fmt"
 	"io"
 	"log"
@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"syscall"
 )
 
 func runServerForeground() {
@@ -23,17 +22,22 @@ func runServerForeground() {
 		log.SetFlags(log.LstdFlags)
 	}
 
-	if err := writePIDFile(os.Getpid()); err != nil {
+	if err := runInit(); err != nil {
+		log.Printf("init failed: %v", err)
+	}
+
+	if err := daemon.WritePIDFile(os.Getpid()); err != nil {
 		log.Printf("write pid file failed: %v", err)
 	} else {
-		defer removePIDFile()
+		defer daemon.RemovePIDFile()
 	}
 
 	bootstrap.Setup()
 	defer bootstrap.Release()
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	sigCh := make(chan os.Signal, 2)
+	daemon.NotifyServerSignals(sigCh)
+	defer signal.Stop(sigCh)
 
 	cmdCh := make(chan string, 1)
 	go readConsoleCommands(os.Stdin, cmdCh)
@@ -42,9 +46,11 @@ func runServerForeground() {
 
 	for {
 		select {
-		case <-ctx.Done():
-			fmt.Println("\ngot signal, stopping...")
-			return
+		case sig := <-sigCh:
+			if daemon.HandleServerSignal(sig) {
+				fmt.Println("\ngot signal, stopping...")
+				return
+			}
 		case line, ok := <-cmdCh:
 			if !ok {
 				cmdCh = nil
@@ -58,9 +64,11 @@ func runServerForeground() {
 
 			switch cmd {
 			case "help", "?":
-				fmt.Println("commands: status, help, quit, exit, stop")
+				fmt.Println("commands: status, reload, help, quit, exit, stop")
 			case "status":
 				fmt.Printf("up (pid=%d, debug=%v)\n", os.Getpid(), conf.Debug)
+			case "reload":
+				reloadConfigNow("console")
 			case "quit", "exit", "stop":
 				fmt.Println("stopping server...")
 				return
@@ -69,6 +77,16 @@ func runServerForeground() {
 			}
 		}
 	}
+}
+
+func reloadConfigNow(source string) {
+	if err := conf.Reload(); err != nil {
+		slog.Error("reload config failed", "source", source, "err", err)
+		fmt.Printf("reload failed: %v\n", err)
+		return
+	}
+	slog.Info("config reloaded", "source", source)
+	fmt.Println("config reloaded")
 }
 
 func readConsoleCommands(r io.Reader, out chan<- string) {

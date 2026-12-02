@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"bcdlps/ykw/internal/transport/http/response/code"
+	"bcdlps/ykw/pkg/jsonutil"
 )
 
 type Envelope struct {
@@ -24,7 +25,7 @@ func JSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 
-	if err := json.MarshalWrite(w, payload); err != nil {
+	if err := json.MarshalWrite(w, payload, json.WithMarshalers(jsonutil.DurationMarshalers)); err != nil {
 		slog.Error("write json response failed", "status", status, "err", err)
 	}
 }
