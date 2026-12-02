@@ -4,13 +4,18 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 )
 
 var (
-	ErrInvalidValue  = errors.New("invalid enum value")
-	ErrNotStringJSON = errors.New("enum JSON value must be a string")
+	ErrInvalidValue   = errors.New("invalid enum value")
+	ErrNotStringJSON  = errors.New("enum JSON value must be a string")
+	ErrNilDestination = errors.New("enum destination pointer is nil")
 )
+
+type IntegerEnum interface {
+	~uint8 | ~uint16 | ~uint32 | ~uint64 | ~int | ~int8 | ~int16 | ~int32 | ~int64
+}
 
 func enumValid[T comparable](names map[T]string, v T) bool {
 	_, ok := names[v]
@@ -38,7 +43,7 @@ func enumMarshalJSON[T comparable](names map[T]string, v T) ([]byte, error) {
 
 func enumUnmarshalJSON[T comparable](values map[string]T, data []byte, dst *T) error {
 	if dst == nil {
-		return errors.New("enum destination pointer is nil")
+		return ErrNilDestination
 	}
 	var s string
 	if err := json.Unmarshal(data, &s); err != nil {
@@ -62,7 +67,7 @@ func enumMarshalText[T comparable](names map[T]string, v T) ([]byte, error) {
 
 func enumUnmarshalText[T comparable](values map[string]T, data []byte, dst *T) error {
 	if dst == nil {
-		return errors.New("enum destination pointer is nil")
+		return ErrNilDestination
 	}
 	s := string(data)
 	v, ok := values[s]
@@ -73,16 +78,28 @@ func enumUnmarshalText[T comparable](values map[string]T, data []byte, dst *T) e
 	return nil
 }
 
+// Option represents a selectable enum item for APIs or UI dropdowns.
 type Option struct {
-	Value uint8  `json:"value"`
+	Value uint64 `json:"value"`
 	Label string `json:"label"`
 }
 
-func enumOptions[T ~uint8](names map[T]string) []Option {
+func enumOptions[T IntegerEnum](names map[T]string) []Option {
 	opts := make([]Option, 0, len(names))
 	for v, name := range names {
-		opts = append(opts, Option{Value: uint8(v), Label: name})
+		opts = append(opts, Option{
+			Value: uint64(v),
+			Label: name,
+		})
 	}
-	sort.Slice(opts, func(i, j int) bool { return opts[i].Value < opts[j].Value })
+	slices.SortFunc(opts, func(a, b Option) int {
+		if a.Value < b.Value {
+			return -1
+		}
+		if a.Value > b.Value {
+			return 1
+		}
+		return 0
+	})
 	return opts
 }
