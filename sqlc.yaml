@@ -71,6 +71,11 @@ sql:
               pointer: true
 
           # session
+          - column: session.realm
+            go_type:
+              import: bcdlps/ykw/internal/enum
+              package: enum
+              type: Realm
           - column: session.identity
             go_type:
               import: github.com/google/uuid
@@ -85,13 +90,28 @@ sql:
               import: time
               type: Time
               pointer: true
+          - column: session.revoked_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true
 
           # refresh_token
+          - column: refresh_token.realm
+            go_type:
+              import: bcdlps/ykw/internal/enum
+              package: enum
+              type: Realm
           - column: refresh_token.jti
             go_type:
               import: github.com/google/uuid
               type: UUID
           - column: refresh_token.used_at
+            go_type:
+              import: time
+              type: Time
+              pointer: true
+          - column: refresh_token.revoked_at
             go_type:
               import: time
               type: Time

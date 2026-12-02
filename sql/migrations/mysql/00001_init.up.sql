@@ -22,7 +22,6 @@ CREATE TABLE IF NOT EXISTS `user` (
 
 CREATE TABLE IF NOT EXISTS `app` (
     `id` bigint NOT NULL AUTO_INCREMENT,
-    `user_id` bigint NOT NULL,
     `client_id` varchar(64) NOT NULL,
     `client_secret_hash` binary(32) DEFAULT NULL,
     `name` varchar(64) NOT NULL,
@@ -34,7 +33,6 @@ CREATE TABLE IF NOT EXISTS `app` (
     `deleted_at` datetime(3) DEFAULT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_app_client_id` (`client_id`),
-    KEY `idx_app_user_id` (`user_id`),
     KEY `idx_app_deleted_at` (`deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='app';
 
@@ -58,6 +56,7 @@ CREATE TABLE IF NOT EXISTS `keypair` (
 
 CREATE TABLE IF NOT EXISTS `session` (
     `id` bigint NOT NULL AUTO_INCREMENT,
+    `realm` tinyint UNSIGNED NOT NULL,
     `app_id` bigint NOT NULL DEFAULT 0,
     `user_id` bigint NOT NULL,
     `identity` binary(16) NOT NULL,
@@ -66,17 +65,18 @@ CREATE TABLE IF NOT EXISTS `session` (
     `user_agent` varchar(512) NOT NULL,
     `last_active_at` datetime(3) DEFAULT NULL,
     `expires_at` datetime(3) NOT NULL,
+    `revoked_at` datetime(3) DEFAULT NULL,
     `created_at` datetime(3) NOT NULL,
     `updated_at` datetime(3) NOT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_session_identity` (`identity`),
-    KEY `idx_session_app_user` (`app_id`, `user_id`),
-    KEY `idx_session_user_id` (`user_id`),
+    KEY `idx_session_user_realm_app` (`user_id`, `realm`, `app_id`),
     KEY `idx_session_expires_at` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='session';
 
 CREATE TABLE IF NOT EXISTS `refresh_token` (
     `id` bigint NOT NULL AUTO_INCREMENT,
+    `realm` tinyint UNSIGNED NOT NULL,
     `app_id` bigint NOT NULL DEFAULT 0,
     `user_id` bigint NOT NULL,
     `session_id` bigint NOT NULL,
@@ -84,11 +84,12 @@ CREATE TABLE IF NOT EXISTS `refresh_token` (
     `identity` binary(32) NOT NULL,
     `expires_at` datetime(3) NOT NULL,
     `used_at` datetime(3) DEFAULT NULL,
+    `revoked_at` datetime(3) DEFAULT NULL,
     `created_at` datetime(3) NOT NULL,
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_refresh_token_jti` (`jti`),
-    KEY `idx_refresh_token_app_user` (`app_id`, `user_id`),
+    UNIQUE KEY `uk_refresh_token_identity` (`identity`),
     KEY `idx_refresh_token_session_id` (`session_id`),
-    KEY `idx_refresh_token_user_id` (`user_id`),
+    KEY `idx_refresh_token_user_realm_app` (`user_id`, `realm`, `app_id`),
     KEY `idx_refresh_token_expires_at` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='refresh_token';
