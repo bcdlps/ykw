@@ -3,7 +3,7 @@ package middleware
 import (
 	"bcdlps/ykw/internal/transport/http/response"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"runtime/debug"
 )
@@ -23,12 +23,17 @@ func Recover() func(http.Handler) http.Handler {
 					panic(rec)
 				}
 
-				reqID := RequestIDFromContext(r.Context())
-				if reqID != "" {
-					log.Printf("[PANIC] req_id=%s %s %s: %v\n%s", reqID, r.Method, r.URL.Path, rec, debug.Stack())
-				} else {
-					log.Printf("[PANIC] %s %s: %v\n%s", r.Method, r.URL.Path, rec, debug.Stack())
+				attrs := []any{
+					"method", r.Method,
+					"path", r.URL.Path,
+					"panic", rec,
+					"stack", string(debug.Stack()),
 				}
+				if reqID := RequestIDFromContext(r.Context()); reqID != "" {
+					attrs = append([]any{"req_id", reqID}, attrs...)
+				}
+
+				slog.Error("http panic recovered", attrs...)
 
 				if !rw.wroteHeader {
 					response.Fail(

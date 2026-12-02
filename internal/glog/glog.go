@@ -19,10 +19,14 @@ var (
 	ErrNoFile = errors.New("no available log file")
 )
 
-const timestampLayout = "20060102-150405.000000000"
+const (
+	timestampLayout   = "20060102-150405.000000000"
+	defaultBufferSize = 1024
+)
 
 type writeRequest struct {
 	data []byte
+	fn   func()
 	sync chan error
 }
 
@@ -54,15 +58,21 @@ func NewAsyncWriter(cfg conf.GLog) (*AsyncWriter, error) {
 		return nil, fmt.Errorf("create log dir: %w", err)
 	}
 
+	bufSize := cfg.BufferSize
+	if bufSize <= 0 {
+		bufSize = defaultBufferSize
+	}
+
 	aw := &AsyncWriter{
 		filePath:   absPath,
-		ch:         make(chan writeRequest, cfg.BufferSize),
+		ch:         make(chan writeRequest, bufSize),
 		done:       make(chan struct{}),
 		maxSize:    int64(cfg.MaxSizeMB) * 1024 * 1024,
 		maxBackups: cfg.MaxBackups,
 	}
 
 	if err := aw.openFile(); err != nil {
+		close(aw.done)
 		return nil, fmt.Errorf("open log file: %w", err)
 	}
 
@@ -97,6 +107,18 @@ func (aw *AsyncWriter) openFile() error {
 	return nil
 }
 
+func (aw *AsyncWriter) setCurrentDate(date string) {
+	aw.mu.Lock()
+	aw.currentDate = date
+	aw.mu.Unlock()
+}
+
+func (aw *AsyncWriter) getCurrentDate() string {
+	aw.mu.Lock()
+	defer aw.mu.Unlock()
+	return aw.currentDate
+}
+
 func (aw *AsyncWriter) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		aw.mu.Lock()
@@ -111,13 +133,14 @@ func (aw *AsyncWriter) Write(p []byte) (int, error) {
 	copy(buf, p)
 
 	aw.mu.Lock()
-	defer aw.mu.Unlock()
-
 	if aw.closed {
+		aw.mu.Unlock()
 		return 0, ErrClosed
 	}
+	ch := aw.ch
+	aw.mu.Unlock()
 
-	aw.ch <- writeRequest{data: buf}
+	ch <- writeRequest{data: buf}
 	return len(p), nil
 }
 
@@ -129,9 +152,10 @@ func (aw *AsyncWriter) Sync() error {
 		aw.mu.Unlock()
 		return ErrClosed
 	}
-	aw.ch <- writeRequest{sync: result}
+	ch := aw.ch
 	aw.mu.Unlock()
 
+	ch <- writeRequest{sync: result}
 	return <-result
 }
 
@@ -154,13 +178,13 @@ func (aw *AsyncWriter) Err() error {
 }
 
 func (aw *AsyncWriter) writeAll(data []byte) error {
-	for len(data) > 0 {
-		if aw.file == nil {
-			if err := aw.openFile(); err != nil {
-				return fmt.Errorf("%w: %w", ErrNoFile, err)
-			}
+	if aw.file == nil {
+		if err := aw.openFile(); err != nil {
+			return fmt.Errorf("%w: %w", ErrNoFile, err)
 		}
+	}
 
+	for len(data) > 0 {
 		n, err := aw.file.Write(data)
 		if n > 0 {
 			aw.curSize += int64(n)
@@ -183,6 +207,10 @@ func (aw *AsyncWriter) worker() {
 	defer close(aw.done)
 
 	for req := range aw.ch {
+		if req.fn != nil {
+			req.fn()
+		}
+
 		if req.sync != nil {
 			var err error
 			if aw.file == nil {
@@ -194,16 +222,15 @@ func (aw *AsyncWriter) worker() {
 			if err != nil {
 				aw.setError(err)
 			}
-			if prevErr := aw.Err(); prevErr != nil {
-				err = prevErr
-			}
 
 			req.sync <- err
 			continue
 		}
 
-		if err := aw.writeData(req.data); err != nil {
-			aw.setError(fmt.Errorf("write log: %w", err))
+		if req.data != nil {
+			if err := aw.writeData(req.data); err != nil {
+				aw.setError(fmt.Errorf("write log: %w", err))
+			}
 		}
 	}
 
@@ -217,10 +244,12 @@ func (aw *AsyncWriter) worker() {
 
 func (aw *AsyncWriter) writeData(data []byte) error {
 	nowDate := time.Now().Format(time.DateOnly)
-	dateChanged := nowDate != aw.currentDate
+	curDate := aw.getCurrentDate()
+	dateChanged := nowDate != curDate
 
 	if dateChanged && aw.curSize == 0 {
-		aw.currentDate = nowDate
+		aw.setCurrentDate(nowDate)
+		dateChanged = false
 	}
 
 	sizeExceeded := false
@@ -230,17 +259,27 @@ func (aw *AsyncWriter) writeData(data []byte) error {
 		}
 	}
 
-	if (dateChanged && aw.curSize > 0) || sizeExceeded {
+	var rotateErr error
+	if dateChanged || sizeExceeded {
 		if err := aw.rotate(nowDate, dateChanged); err != nil {
-			aw.setError(fmt.Errorf("rotate log: %w", err))
+			rotateErr = fmt.Errorf("rotate log: %w", err)
 		}
 	}
 
-	return aw.writeAll(data)
+	if aw.file != nil {
+		if writeErr := aw.writeAll(data); writeErr != nil {
+			if rotateErr != nil {
+				return errors.Join(rotateErr, writeErr)
+			}
+			return writeErr
+		}
+	}
+
+	return rotateErr
 }
 
 func (aw *AsyncWriter) rotate(nowDate string, dateChanged bool) error {
-	oldDate := aw.currentDate
+	oldDate := aw.getCurrentDate()
 
 	if aw.file != nil {
 		err := aw.file.Close()
@@ -275,7 +314,7 @@ func (aw *AsyncWriter) rotate(nowDate string, dateChanged bool) error {
 		return fmt.Errorf("open new log file: %w", err)
 	}
 
-	aw.currentDate = nowDate
+	aw.setCurrentDate(nowDate)
 
 	if err := aw.cleanBackups(); err != nil {
 		aw.setError(fmt.Errorf("clean backups: %w", err))
@@ -299,12 +338,15 @@ func (aw *AsyncWriter) backupName(oldDate string, dateChanged bool) (string, err
 			candidate = fmt.Sprintf("%s.%d", baseName, i)
 		}
 
-		_, err := os.Lstat(candidate)
+		info, err := os.Lstat(candidate)
 		if errors.Is(err, os.ErrNotExist) {
 			return candidate, nil
 		}
 		if err != nil {
 			return "", fmt.Errorf("check backup path %s: %w", candidate, err)
+		}
+		if i == 0 && info.IsDir() {
+			return "", fmt.Errorf("backup path %s is a directory", candidate)
 		}
 	}
 }
@@ -316,6 +358,7 @@ func (aw *AsyncWriter) cleanBackups() error {
 
 	dir := filepath.Dir(aw.filePath)
 	base := filepath.Base(aw.filePath)
+	prefix := base + "."
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -332,11 +375,11 @@ func (aw *AsyncWriter) cleanBackups() error {
 
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasPrefix(name, base+".") || !entry.Type().IsRegular() {
+		if !strings.HasPrefix(name, prefix) || !entry.Type().IsRegular() {
 			continue
 		}
 
-		suffix := strings.TrimPrefix(name, base+".")
+		suffix := strings.TrimPrefix(name, prefix)
 		if !isBackupName(suffix) {
 			continue
 		}

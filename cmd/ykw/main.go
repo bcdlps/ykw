@@ -14,7 +14,7 @@ import (
 
 const (
 	pidFilePath = "data/daemon/ykw.pid"
-	logFilePath = "data/daemon/ykw.log"
+	logFilePath = "data/logs/ykw.log"
 )
 
 type cliOptions struct {

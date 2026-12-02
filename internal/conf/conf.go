@@ -90,6 +90,79 @@ func (h *HTTP) validate() error {
 	return nil
 }
 
+type CORS struct {
+	AllowedOrigins   []string `json:"allowed_origins"`
+	AllowedMethods   []string `json:"allowed_methods"`
+	AllowedHeaders   []string `json:"allowed_headers"`
+	ExposedHeaders   []string `json:"exposed_headers"`
+	AllowCredentials bool     `json:"allow_credentials"`
+	MaxAgeSeconds    int      `json:"max_age_seconds"`
+}
+
+func (c *CORS) validate() error {
+	if c == nil {
+		return errors.New("cors config is nil")
+	}
+
+	if len(c.AllowedOrigins) == 0 {
+		return errors.New("cors.allowed_origins cannot be empty")
+	}
+
+	if c.MaxAgeSeconds < 0 {
+		return fmt.Errorf("cors.max_age_seconds must be non-negative, got %d", c.MaxAgeSeconds)
+	}
+
+	hasWildcardOrigin := false
+	for _, rawOrigin := range c.AllowedOrigins {
+		origin := strings.TrimSpace(rawOrigin)
+		if origin == "" {
+			return errors.New("cors.allowed_origins cannot contain empty origin")
+		}
+		if origin == "*" {
+			hasWildcardOrigin = true
+			continue
+		}
+
+		parsed, err := url.Parse(origin)
+		if err != nil {
+			return fmt.Errorf("invalid cors origin %q: %w", rawOrigin, err)
+		}
+		if parsed.Scheme != "http" && parsed.Scheme != "https" {
+			return fmt.Errorf("invalid cors origin scheme %q: must be http or https", rawOrigin)
+		}
+		if parsed.Host == "" {
+			return fmt.Errorf("invalid cors origin %q: missing host", rawOrigin)
+		}
+		if parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return fmt.Errorf("invalid cors origin %q: must not include path, query, or fragment", rawOrigin)
+		}
+	}
+
+	if hasWildcardOrigin && c.AllowCredentials {
+		return errors.New("cors.allow_credentials cannot be true when allowed_origins contains '*'")
+	}
+
+	for _, m := range c.AllowedMethods {
+		if strings.TrimSpace(m) == "" {
+			return errors.New("cors.allowed_methods cannot contain empty method")
+		}
+	}
+
+	for _, h := range c.AllowedHeaders {
+		if strings.TrimSpace(h) == "" {
+			return errors.New("cors.allowed_headers cannot contain empty header")
+		}
+	}
+
+	for _, h := range c.ExposedHeaders {
+		if strings.TrimSpace(h) == "" {
+			return errors.New("cors.exposed_headers cannot contain empty header")
+		}
+	}
+
+	return nil
+}
+
 type GLog struct {
 	FilePath   string     `json:"file_path"`
 	Level      slog.Level `json:"level"`
@@ -283,6 +356,7 @@ func (d *Database) DSN(multiStatements bool) (string, error) {
 
 type Config struct {
 	HTTP     HTTP     `json:"http"`
+	CORS     CORS     `json:"cors"`
 	GLog     GLog     `json:"glog"`
 	Password Password `json:"password"`
 	Database Database `json:"database"`
@@ -294,6 +368,10 @@ func (c *Config) validate() error {
 	}
 
 	if err := c.HTTP.validate(); err != nil {
+		return err
+	}
+
+	if err := c.CORS.validate(); err != nil {
 		return err
 	}
 
@@ -334,6 +412,14 @@ func defaultConfig() *Config {
 			ReadHeaderTimeout: 5 * time.Second,
 			MaxHeaderBytes:    1 << 20, // 1MB
 			MaxBodyBytes:      4 << 20, // 4MB
+		},
+		CORS: CORS{
+			AllowedOrigins:   []string{"*"},
+			AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+			AllowedHeaders:   []string{"Content-Type", "Authorization", RequestIDHeader},
+			ExposedHeaders:   []string{RequestIDHeader},
+			AllowCredentials: false,
+			MaxAgeSeconds:    600,
 		},
 		GLog: GLog{
 			FilePath:   "data/logs/app.log",

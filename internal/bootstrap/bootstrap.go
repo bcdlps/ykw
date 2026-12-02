@@ -44,21 +44,21 @@ func Setup() {
 	conn, err := db.NewMySQL(initCtx, cfg.Database)
 	if err != nil {
 		slog.Error("init mysql failed", "err", err)
-		cleanupSetup()
+		failSetup()
 		log.Fatalf("init mysql failed: %v", err)
 	}
 	dbConn = conn
 
 	if err := db.RunMigrationsFS(initCtx, cfg.Database, sqlassets.MySQLMigrationsFS, "migrations/mysql"); err != nil {
 		slog.Error("run mysql migrations failed", "err", err)
-		cleanupSetup()
+		failSetup()
 		log.Fatalf("run mysql migrations failed: %v", err)
 	}
 
 	tm, err := db.NewTxManager(dbConn)
 	if err != nil {
 		slog.Error("init tx manager failed", "err", err)
-		cleanupSetup()
+		failSetup()
 		log.Fatalf("init tx manager failed: %v", err)
 	}
 	txManager = tm
@@ -66,16 +66,15 @@ func Setup() {
 	srv, err := http.New()
 	if err != nil {
 		slog.Error("init http server failed", "err", err)
-		cleanupSetup()
+		failSetup()
 		log.Fatalf("init http server failed: %v", err)
 	}
 	httpServer = srv
 
 	go func() {
-		slog.Info("http server starting", "addr", cfg.HTTP.Addr)
 		if err := httpServer.Start(); err != nil {
 			slog.Error("http server stopped with error", "err", err)
-			cleanupSetup()
+			failSetup()
 			log.Fatalf("http server stopped with error: %v", err)
 		}
 	}()
@@ -107,8 +106,13 @@ func TxManager() *db.TxManager {
 	return txManager
 }
 
+func failSetup() {
+	cleanupSetup()
+}
+
 func cleanupSetup() {
 	closeDB()
+	syncLogWriter()
 	closeLogWriter()
 }
 
@@ -121,6 +125,16 @@ func closeDB() {
 		slog.Error("close mysql connection failed", "err", err)
 	}
 	dbConn = nil
+}
+
+func syncLogWriter() {
+	if logWriter == nil {
+		return
+	}
+
+	if err := logWriter.Sync(); err != nil {
+		slog.Error("sync log writer failed", "err", err)
+	}
 }
 
 func closeLogWriter() {

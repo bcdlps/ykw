@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-func New(app *wire.App) http.Handler {
+func New(app *wire.App) (http.Handler, error) {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /{$}", app.Health.Welcome)
@@ -18,9 +18,16 @@ func New(app *wire.App) http.Handler {
 		_, _ = fmt.Fprintln(w, "not found")
 	})
 
-	cfg := conf.Get().HTTP
-	h := middleware.MaxBodySize(cfg.MaxBodyBytes)(mux)
+	cfg := conf.Get()
+
+	corsMW, err := middleware.CORS(cfg.CORS)
+	if err != nil {
+		return nil, fmt.Errorf("init cors middleware: %w", err)
+	}
+
+	h := middleware.MaxBodySize(cfg.HTTP.MaxBodyBytes)(mux)
 	h = middleware.Recover()(h)
 	h = middleware.Logger()(h)
-	return middleware.RequestID()(h)
+	h = middleware.RequestID()(h)
+	return corsMW(h), nil
 }

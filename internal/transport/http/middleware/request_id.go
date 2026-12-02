@@ -1,14 +1,13 @@
 package middleware
 
 import (
+	"bcdlps/ykw/internal/conf"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
 	"strings"
 )
-
-const RequestIDHeader = "X-Request-ID"
 
 type requestIDContextKey struct{}
 
@@ -23,12 +22,12 @@ func generateRequestID() string {
 func RequestID() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			reqID := strings.TrimSpace(r.Header.Get(RequestIDHeader))
+			reqID := strings.TrimSpace(r.Header.Get(conf.RequestIDHeader))
 			if reqID == "" {
 				reqID = generateRequestID()
 			}
 
-			w.Header().Set(RequestIDHeader, reqID)
+			w.Header().Set(conf.RequestIDHeader, reqID)
 			ctx := context.WithValue(r.Context(), requestIDContextKey{}, reqID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

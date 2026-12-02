@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -14,12 +14,17 @@ func Logger() func(http.Handler) http.Handler {
 
 			next.ServeHTTP(rw, r)
 
-			reqID := RequestIDFromContext(r.Context())
-			if reqID != "" {
-				log.Printf("[HTTP] req_id=%s %s %s -> %d (%s)", reqID, r.Method, r.URL.Path, rw.status, time.Since(start))
-				return
+			attrs := []any{
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", rw.status,
+				"duration", time.Since(start),
 			}
-			log.Printf("[HTTP] %s %s -> %d (%s)", r.Method, r.URL.Path, rw.status, time.Since(start))
+			if reqID := RequestIDFromContext(r.Context()); reqID != "" {
+				attrs = append([]any{"req_id", reqID}, attrs...)
+			}
+
+			slog.Info("http request", attrs...)
 		})
 	}
 }
