@@ -2,10 +2,12 @@ package conf
 
 import (
 	"bcdlps/ykw/pkg/fileutil"
+	"bcdlps/ykw/pkg/random"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +15,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+)
+
+const (
+	minRSABits         = 2048
+	minMACSecretLen    = 32
+	maxMACSecretLen    = 64
+	minJWTMACSecretLen = 32
+	maxJWTMACSecretLen = 64
 )
 
 type HTTP struct {
@@ -161,6 +171,213 @@ func (c *CORS) validate() error {
 	}
 
 	return nil
+}
+
+type Cookie struct {
+	Domain   string `json:"domain"`
+	Path     string `json:"path"`
+	SameSite string `json:"same_site"`
+	HttpOnly bool   `json:"http_only"`
+	Secure   bool   `json:"secure"`
+	Secret   string `json:"secret"`
+}
+
+const minCookieSecretLen = 32
+
+func (c *Cookie) validate() error {
+	if c == nil {
+		return errors.New("cookie config is nil")
+	}
+
+	path := c.EffectivePath()
+	if !strings.HasPrefix(path, "/") {
+		return fmt.Errorf("cookie.path must start with '/', got %q", c.Path)
+	}
+	if strings.ContainsAny(path, ";\r\n") {
+		return fmt.Errorf("cookie.path contains invalid characters: %q", c.Path)
+	}
+
+	domain := c.EffectiveDomain()
+	if domain != "" && strings.ContainsAny(domain, ";\r\n/\\") {
+		return fmt.Errorf("cookie.domain contains invalid characters: %q", c.Domain)
+	}
+
+	switch strings.ToLower(strings.TrimSpace(c.SameSite)) {
+	case "", "default", "lax", "strict":
+	case "none":
+		if !c.Secure {
+			return errors.New("cookie.secure must be true when cookie.same_site is none")
+		}
+	default:
+		return fmt.Errorf("invalid cookie.same_site %q", c.SameSite)
+	}
+
+	if c.Secret != "" && len(c.Secret) < minCookieSecretLen {
+		return fmt.Errorf("cookie.secret must be at least %d bytes when set, got %d", minCookieSecretLen, len(c.Secret))
+	}
+
+	return nil
+}
+
+func (c *Cookie) EffectivePath() string {
+	p := strings.TrimSpace(c.Path)
+	if p == "" {
+		return "/"
+	}
+	return p
+}
+
+func (c *Cookie) EffectiveDomain() string {
+	return strings.TrimSpace(c.Domain)
+}
+
+func (c *Cookie) EffectiveSameSite() http.SameSite {
+	switch strings.ToLower(strings.TrimSpace(c.SameSite)) {
+	case "lax":
+		return http.SameSiteLaxMode
+	case "strict":
+		return http.SameSiteStrictMode
+	case "none":
+		return http.SameSiteNoneMode
+	default:
+		return http.SameSiteDefaultMode
+	}
+}
+
+func (c *Cookie) EffectiveSecure() bool {
+	if c.EffectiveSameSite() == http.SameSiteNoneMode {
+		return true
+	}
+	return c.Secure
+}
+
+type Crypto struct {
+	MasterKey string `json:"master_key"`
+	RSABits   int    `json:"rsa_bits"`
+}
+
+func (c *Crypto) validate() error {
+	if c == nil {
+		return errors.New("crypto config is nil")
+	}
+
+	if c.MasterKey == "" {
+		return errors.New("crypto.master_key cannot be empty")
+	}
+	if !isASCIIString(c.MasterKey) {
+		return errors.New("crypto.master_key must contain only ASCII characters")
+	}
+	switch len(c.MasterKey) {
+	case 16, 24, 32:
+	default:
+		return fmt.Errorf("crypto.master_key must be 16, 24, or 32 bytes, got %d", len(c.MasterKey))
+	}
+
+	if c.RSABits != 0 && c.RSABits < minRSABits {
+		return fmt.Errorf("crypto.rsa_bits must be at least %d when set, got %d", minRSABits, c.RSABits)
+	}
+
+	return nil
+}
+
+func (c *Crypto) EffectiveRSABits() int {
+	if c.RSABits <= 0 {
+		return minRSABits
+	}
+	return c.RSABits
+}
+
+type Hash struct {
+	MACSecret string `json:"mac_secret"`
+}
+
+func (h *Hash) validate() error {
+	if h == nil {
+		return errors.New("hash config is nil")
+	}
+
+	if h.MACSecret != "" {
+		if !isASCIIString(h.MACSecret) {
+			return errors.New("hash.mac_secret must contain only ASCII characters")
+		}
+		if err := validateMACKeyBytes("hash.mac_secret", h.MACSecret, minMACSecretLen, maxMACSecretLen); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+type JWT struct {
+	Issuer             string        `json:"issuer"`
+	Audience           string        `json:"audience"`
+	Leeway             time.Duration `json:"leeway"`
+	AccessTokenTTL     time.Duration `json:"access_token_ttl"`
+	FingerprintSecret  string        `json:"fingerprint_secret"`
+	EnforceFingerprint bool          `json:"enforce_fingerprint"`
+}
+
+func (j *JWT) validate() error {
+	if j == nil {
+		return errors.New("jwt config is nil")
+	}
+
+	if strings.TrimSpace(j.Issuer) == "" {
+		return errors.New("jwt.issuer cannot be empty")
+	}
+	if strings.ContainsAny(j.Issuer, "\r\n") {
+		return fmt.Errorf("jwt.issuer contains invalid characters: %q", j.Issuer)
+	}
+
+	if strings.TrimSpace(j.Audience) == "" {
+		return errors.New("jwt.audience cannot be empty")
+	}
+	if strings.ContainsAny(j.Audience, "\r\n") {
+		return fmt.Errorf("jwt.audience contains invalid characters: %q", j.Audience)
+	}
+
+	if j.Leeway < 0 {
+		return fmt.Errorf("jwt.leeway must be non-negative, got %s", j.Leeway)
+	}
+
+	if j.AccessTokenTTL <= 0 {
+		return fmt.Errorf("jwt.access_token_ttl must be greater than 0, got %s", j.AccessTokenTTL)
+	}
+
+	if j.FingerprintSecret != "" {
+		if !isASCIIString(j.FingerprintSecret) {
+			return errors.New("jwt.fingerprint_secret must contain only ASCII characters")
+		}
+		if err := validateMACKeyBytes("jwt.fingerprint_secret", j.FingerprintSecret, minJWTMACSecretLen, maxJWTMACSecretLen); err != nil {
+			return err
+		}
+	}
+
+	if j.EnforceFingerprint && j.FingerprintSecret == "" {
+		return errors.New("jwt.fingerprint_secret cannot be empty when jwt.enforce_fingerprint is true")
+	}
+
+	return nil
+}
+
+func validateMACKeyBytes(field, secret string, minLen, maxLen int) error {
+	n := len(secret)
+	if n < minLen {
+		return fmt.Errorf("%s must be at least %d bytes, got %d", field, minLen, n)
+	}
+	if n > maxLen {
+		return fmt.Errorf("%s must be at most %d bytes, got %d", field, maxLen, n)
+	}
+	return nil
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 type GLog struct {
@@ -357,6 +574,10 @@ func (d *Database) DSN(multiStatements bool) (string, error) {
 type Config struct {
 	HTTP     HTTP     `json:"http"`
 	CORS     CORS     `json:"cors"`
+	Cookie   Cookie   `json:"cookie"`
+	Crypto   Crypto   `json:"crypto"`
+	Hash     Hash     `json:"hash"`
+	JWT      JWT      `json:"jwt"`
 	GLog     GLog     `json:"glog"`
 	Password Password `json:"password"`
 	Database Database `json:"database"`
@@ -372,6 +593,20 @@ func (c *Config) validate() error {
 	}
 
 	if err := c.CORS.validate(); err != nil {
+		return err
+	}
+
+	if err := c.Cookie.validate(); err != nil {
+		return err
+	}
+
+	if err := c.Crypto.validate(); err != nil {
+		return err
+	}
+	if err := c.Hash.validate(); err != nil {
+		return err
+	}
+	if err := c.JWT.validate(); err != nil {
 		return err
 	}
 
@@ -420,6 +655,29 @@ func defaultConfig() *Config {
 			ExposedHeaders:   []string{RequestIDHeader},
 			AllowCredentials: false,
 			MaxAgeSeconds:    600,
+		},
+		Cookie: Cookie{
+			Domain:   "",
+			Path:     "/",
+			SameSite: "lax",
+			HttpOnly: true,
+			Secure:   false,
+			Secret:   random.MustAlphanumeric(32),
+		},
+		Crypto: Crypto{
+			MasterKey: random.MustAlphanumeric(32),
+			RSABits:   minRSABits,
+		},
+		Hash: Hash{
+			MACSecret: random.MustAlphanumeric(32),
+		},
+		JWT: JWT{
+			Issuer:             "ykw",
+			Audience:           "ykw-client",
+			Leeway:             5 * time.Second,
+			AccessTokenTTL:     15 * time.Minute,
+			FingerprintSecret:  random.MustAlphanumeric(32),
+			EnforceFingerprint: true,
 		},
 		GLog: GLog{
 			FilePath:   "data/logs/app.log",

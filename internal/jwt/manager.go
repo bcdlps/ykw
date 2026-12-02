@@ -23,28 +23,60 @@ var (
 )
 
 type Manager struct {
-	keys     KeyProvider
-	issuer   string
-	audience string
-	leeway   time.Duration
+	keys               KeyProvider
+	issuer             string
+	audience           string
+	leeway             time.Duration
+	accessTokenTTL     time.Duration
+	fingerprintSecret  string
+	enforceFingerprint bool
 }
 
 type Option func(*Manager)
 
-func WithIssuer(issuer string) Option   { return func(m *Manager) { m.issuer = issuer } }
-func WithAudience(aud string) Option    { return func(m *Manager) { m.audience = aud } }
-func WithLeeway(d time.Duration) Option { return func(m *Manager) { m.leeway = d } }
+func WithIssuer(issuer string) Option {
+	return func(m *Manager) { m.issuer = issuer }
+}
+
+func WithAudience(aud string) Option {
+	return func(m *Manager) { m.audience = aud }
+}
+
+func WithLeeway(d time.Duration) Option {
+	return func(m *Manager) { m.leeway = d }
+}
+
+func WithAccessTokenTTL(d time.Duration) Option {
+	return func(m *Manager) { m.accessTokenTTL = d }
+}
+
+func WithFingerprintSecret(secret string) Option {
+	return func(m *Manager) { m.fingerprintSecret = secret }
+}
+
+func WithEnforceFingerprint(enforce bool) Option {
+	return func(m *Manager) { m.enforceFingerprint = enforce }
+}
 
 func New(keys KeyProvider, opts ...Option) *Manager {
 	m := &Manager{keys: keys}
 	for _, opt := range opts {
-		opt(m)
+		if opt != nil {
+			opt(m)
+		}
 	}
 	return m
 }
 
 func (m *Manager) SignAccessToken(ctx context.Context, userUUID, sessionID uuid.UUID, appID int, ttl time.Duration, ip, userAgent string) (string, error) {
-	return m.sign(ctx, userUUID, sessionID, appID, ttl, ip, userAgent)
+	effectiveTTL := ttl
+	if effectiveTTL <= 0 {
+		effectiveTTL = m.accessTokenTTL
+	}
+	if effectiveTTL <= 0 {
+		return "", fmt.Errorf("access token ttl must be greater than 0")
+	}
+	return m.sign(ctx, userUUID, sessionID, appID, effectiveTTL, ip, userAgent)
 }
 
 func (m *Manager) sign(ctx context.Context, userUUID, sessionID uuid.UUID, appID int, ttl time.Duration, ip, userAgent string) (string, error) {
@@ -57,8 +89,7 @@ func (m *Manager) sign(ctx context.Context, userUUID, sessionID uuid.UUID, appID
 		return "", fmt.Errorf("failed to get signing key: %w", err)
 	}
 
-	secretBytes := []byte(kid.String() + "_fp_salt")
-	fp := generateFingerprint(ip, userAgent, secretBytes)
+	fp := m.buildFingerprint(ip, userAgent)
 
 	var alg jwa.SignatureAlgorithm
 	switch priv.(type) {
@@ -163,30 +194,36 @@ func (m *Manager) Parse(ctx context.Context, tokenString string, currentIP, curr
 		return nil, fmt.Errorf("%w: failed to parse claims: %w", ErrInvalidToken, err)
 	}
 
-	secretBytes := []byte(kid.String() + "_fp_salt")
-	expectedFP := generateFingerprint(currentIP, currentUserAgent, secretBytes)
-
-	if claims.Fingerprint != "" && claims.Fingerprint != expectedFP {
-		return nil, fmt.Errorf("%w: expected %s, got %s", ErrFingerprintMismatch, expectedFP, claims.Fingerprint)
+	if m.fingerprintSecret != "" {
+		expectedFP := m.buildFingerprint(currentIP, currentUserAgent)
+		if m.enforceFingerprint {
+			if claims.Fingerprint == "" || claims.Fingerprint != expectedFP {
+				return nil, fmt.Errorf("%w: expected %s, got %s", ErrFingerprintMismatch, expectedFP, claims.Fingerprint)
+			}
+		} else if claims.Fingerprint != "" && claims.Fingerprint != expectedFP {
+			return nil, fmt.Errorf("%w: expected %s, got %s", ErrFingerprintMismatch, expectedFP, claims.Fingerprint)
+		}
 	}
 
 	return claims, nil
 }
 
-func generateFingerprint(ip, userAgent string, secret []byte) string {
+func (m *Manager) buildFingerprint(ip, userAgent string) string {
 	maskedIP := maskIPv4(ip)
-
 	raw := maskedIP + "|" + userAgent
 
-	hexStr, err := hashutil.MAC256Hex([]byte(raw), secret)
-	if err != nil || len(hexStr) < 16 {
-		sum := hashutil.Sum256Hex([]byte(raw))
-		if len(sum) >= 16 {
-			return sum[:16]
+	if m.fingerprintSecret != "" {
+		hexStr, err := hashutil.MAC256Hex([]byte(raw), []byte(m.fingerprintSecret))
+		if err == nil && len(hexStr) >= 16 {
+			return hexStr[:16]
 		}
-		return sum
 	}
-	return hexStr[:16]
+
+	sum := hashutil.Sum256Hex([]byte(raw))
+	if len(sum) >= 16 {
+		return sum[:16]
+	}
+	return sum
 }
 
 func maskIPv4(ip string) string {

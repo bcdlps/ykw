@@ -6,6 +6,7 @@ import (
 	"bcdlps/ykw/internal/glog"
 	"bcdlps/ykw/internal/password"
 	"bcdlps/ykw/internal/transport/http"
+	"bcdlps/ykw/internal/transport/http/cookieutil"
 	sqlassets "bcdlps/ykw/sql"
 	"context"
 	"database/sql"
@@ -37,6 +38,12 @@ func Setup() {
 	logWriter = aw
 
 	password.Init()
+
+	if err := cookieutil.Init(cfg.Cookie); err != nil {
+		slog.Error("init cookie util failed", "err", err)
+		failSetup()
+		log.Fatalf("init cookie util failed: %v", err)
+	}
 
 	initCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
