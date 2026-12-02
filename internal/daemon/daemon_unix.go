@@ -19,14 +19,14 @@ func StartDaemon() error {
 	}
 	RemovePIDFile()
 
-	if err := os.MkdirAll(filepath.Dir(pidFilePath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(conf.PidFilePath), 0755); err != nil {
 		return fmt.Errorf("mkdir pid dir: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(logFilePath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(conf.LogFilePath), 0755); err != nil {
 		return fmt.Errorf("mkdir log dir: %w", err)
 	}
 
-	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	logFile, err := os.OpenFile(conf.LogFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		return fmt.Errorf("open log file: %w", err)
 	}
@@ -64,10 +64,10 @@ func StartDaemon() error {
 	time.Sleep(200 * time.Millisecond)
 	if !isProcessAlive(cmd.Process.Pid) {
 		RemovePIDFile()
-		return fmt.Errorf("exited right away; check %s", logFilePath)
+		return fmt.Errorf("exited right away; check %s", conf.LogFilePath)
 	}
 
-	fmt.Printf("started (pid=%d), logs: %s\n", cmd.Process.Pid, logFilePath)
+	fmt.Printf("started (pid=%d), logs: %s\n", cmd.Process.Pid, conf.LogFilePath)
 	return nil
 }
 
@@ -117,7 +117,7 @@ func RestartDaemon() error {
 func PrintDaemonStatus() {
 	pid, running := ReadRunningPID()
 	if running {
-		fmt.Printf("running (pid=%d), logs: %s\n", pid, logFilePath)
+		fmt.Printf("running (pid=%d), logs: %s\n", pid, conf.LogFilePath)
 		return
 	}
 

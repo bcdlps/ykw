@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bcdlps/ykw/internal/conf"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -8,7 +9,7 @@ import (
 )
 
 func WritePIDFile(pid int) error {
-	dir := filepath.Dir(pidFilePath)
+	dir := filepath.Dir(conf.PidFilePath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
@@ -28,7 +29,7 @@ func WritePIDFile(pid int) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	if err := os.Rename(tmpName, pidFilePath); err != nil {
+	if err := os.Rename(tmpName, conf.PidFilePath); err != nil {
 		_ = os.Remove(tmpName)
 		return err
 	}
@@ -36,11 +37,11 @@ func WritePIDFile(pid int) error {
 }
 
 func RemovePIDFile() {
-	_ = os.Remove(pidFilePath)
+	_ = os.Remove(conf.PidFilePath)
 }
 
 func parsePIDFile() (int, bool) {
-	data, err := os.ReadFile(pidFilePath)
+	data, err := os.ReadFile(conf.PidFilePath)
 	if err != nil {
 		return 0, false
 	}
