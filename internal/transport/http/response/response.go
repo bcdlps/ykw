@@ -1,13 +1,24 @@
 package response
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 
 	"bcdlps/ykw/internal/transport/http/response/code"
 	"bcdlps/ykw/pkg/jsonutil"
+)
+
+var (
+	jsonMarshalOpts = jsonutil.MarshalOptions()
+	bufPool         = sync.Pool{
+		New: func() any {
+			return new(bytes.Buffer)
+		},
+	}
 )
 
 type Envelope struct {
@@ -22,10 +33,20 @@ func JSON(w http.ResponseWriter, status int, payload any) {
 		return
 	}
 
+	buf := bufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer bufPool.Put(buf)
+
+	if err := json.MarshalWrite(buf, payload, jsonMarshalOpts); err != nil {
+		slog.Error("marshal json response failed", "status", status, "err", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 
-	if err := json.MarshalWrite(w, payload, json.WithMarshalers(jsonutil.DurationMarshalers)); err != nil {
+	if _, err := buf.WriteTo(w); err != nil {
 		slog.Error("write json response failed", "status", status, "err", err)
 	}
 }

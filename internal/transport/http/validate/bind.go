@@ -1,13 +1,13 @@
 package validate
 
 import (
+	"bcdlps/ykw/pkg/jsonutil"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 )
-
 
 func ensureStructPtr(dst any) (reflect.Value, error) {
 	rv := reflect.ValueOf(dst)
@@ -64,7 +64,7 @@ func BindAndValidateJSON(r *http.Request, dst any) error {
 	if _, err := ensureStructPtr(dst); err != nil {
 		return err
 	}
-	if err := json.UnmarshalRead(r.Body, dst); err != nil {
+	if err := json.UnmarshalRead(r.Body, dst, jsonutil.UnmarshalOptions()); err != nil {
 		return fmt.Errorf("invalid JSON payload: %w", err)
 	}
 	return Struct(dst, SourceJSON)
@@ -149,10 +149,13 @@ func BindPathValues(r *http.Request, dst any) error {
 }
 
 func BindAndValidatePUTJSON(r *http.Request, dst any) error {
+	if err := BindAndValidateJSON(r, dst); err != nil {
+		return err
+	}
 	if err := BindPathValues(r, dst); err != nil {
 		return err
 	}
-	return BindAndValidateJSON(r, dst)
+	return Struct(dst, SourceJSON)
 }
 
 func resolveParamName(field reflect.StructField, tagKey string, src Source) string {

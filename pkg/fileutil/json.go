@@ -1,8 +1,6 @@
 package fileutil
 
 import (
-	"bcdlps/ykw/pkg/jsonutil"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,6 +8,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+
+	"bcdlps/ykw/pkg/jsonutil"
 )
 
 func isNilPointer(v any) bool {
@@ -29,11 +29,7 @@ func WriteJSON[T any](path string, v T) error {
 		return errors.New("value can't be a nil pointer")
 	}
 
-	data, err := json.Marshal(
-		v,
-		jsontext.WithIndent("  "),
-		json.WithMarshalers(jsonutil.DurationMarshalers),
-	)
+	data, err := json.Marshal(v, jsonutil.PrettyMarshalOptions())
 	if err != nil {
 		return fmt.Errorf("marshal json failed: %w", err)
 	}
@@ -101,11 +97,7 @@ func ReadJSON[T any](path string, dst *T) error {
 		return fmt.Errorf("read json file %q failed: %w", path, err)
 	}
 
-	if err := json.Unmarshal(
-		data,
-		dst,
-		json.WithUnmarshalers(jsonutil.DurationUnmarshalers),
-	); err != nil {
+	if err := json.Unmarshal(data, dst, jsonutil.UnmarshalOptions()); err != nil {
 		return fmt.Errorf("unmarshal json from %q failed: %w", path, err)
 	}
 

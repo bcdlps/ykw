@@ -1,6 +1,7 @@
 package enum
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -93,13 +94,7 @@ func enumOptions[T IntegerEnum](names map[T]string) []Option {
 		})
 	}
 	slices.SortFunc(opts, func(a, b Option) int {
-		if a.Value < b.Value {
-			return -1
-		}
-		if a.Value > b.Value {
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.Value, b.Value)
 	})
 	return opts
 }

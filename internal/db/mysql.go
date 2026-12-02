@@ -3,16 +3,22 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"bcdlps/ykw/internal/conf"
 )
+
+const defaultPingTimeout = 5 * time.Second
 
 var (
 	once     sync.Once
 	instance *sql.DB
 	initErr  error
+
+	ErrDBNotInitialized = errors.New("db: database is not initialized")
 )
 
 func InitDB(ctx context.Context, cfg conf.Database) (*sql.DB, error) {
@@ -23,6 +29,28 @@ func InitDB(ctx context.Context, cfg conf.Database) (*sql.DB, error) {
 		return nil, initErr
 	}
 	return instance, nil
+}
+
+func Ping(ctx context.Context) error {
+	if instance == nil {
+		return ErrDBNotInitialized
+	}
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	pingCtx := ctx
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		pingCtx, cancel = context.WithTimeout(ctx, defaultPingTimeout)
+		defer cancel()
+	}
+
+	if err := instance.PingContext(pingCtx); err != nil {
+		return fmt.Errorf("mysql: ping database: %w", err)
+	}
+	return nil
 }
 
 func newMySQL(ctx context.Context, cfg conf.Database) (*sql.DB, error) {
