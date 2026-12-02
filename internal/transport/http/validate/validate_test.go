@@ -1,0 +1,413 @@
+package validate
+
+import (
+	"bcdlps/ykw/internal/enum"
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+type testAppRequest struct {
+	Name    string       `json:"name" form:"name" validate:"required,min=2,max=64"`
+	AppType enum.AppType `json:"app_type" form:"app_type" validate:"required,enum"`
+}
+
+type testUpdateAppRequest struct {
+	ID      string       `path:"id" json:"-" validate:"required,uuid"`
+	Name    string       `json:"name" validate:"required,min=2,max=64"`
+	AppType enum.AppType `json:"app_type" validate:"required,enum"`
+}
+
+type testListAppsQuery struct {
+	AppType enum.AppType `query:"app_type" validate:"enum"`
+	Page    int          `query:"page" validate:"min=1"`
+}
+
+type testUUIDStruct struct {
+	RequiredID string  `json:"required_id" validate:"required,uuid"`
+	OptionalID *string `json:"optional_id" validate:"uuid"`
+}
+
+type invalidEnumType int
+
+func TestEnumRule(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload testAppRequest
+		wantErr bool
+		errSub  string
+	}{
+		{
+			name: "valid enum value",
+			payload: testAppRequest{
+				Name:    "demo-app",
+				AppType: enum.AppTypePublic,
+			},
+			wantErr: false,
+		},
+		{
+			name: "zero enum value fails required",
+			payload: testAppRequest{
+				Name:    "demo-app",
+				AppType: 0,
+			},
+			wantErr: true,
+			errSub:  "app_type is required",
+		},
+		{
+			name: "out-of-range enum value fails enum rule",
+			payload: testAppRequest{
+				Name:    "demo-app",
+				AppType: enum.AppType(99),
+			},
+			wantErr: true,
+			errSub:  "app_type is not a valid enum value",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Struct(&tc.payload, SourceJSON)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tc.errSub)
+				}
+				if !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("expected error %q to contain %q", err.Error(), tc.errSub)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestEnumRuleWithoutValidMethod(t *testing.T) {
+	type badTypeStruct struct {
+		Kind invalidEnumType `json:"kind" validate:"enum"`
+	}
+
+	err := Struct(&badTypeStruct{Kind: 1}, SourceJSON)
+	if err == nil {
+		t.Fatal("expected error when type does not implement Valid() bool, got nil")
+	}
+	if !strings.Contains(err.Error(), "does not implement Valid() bool") {
+		t.Fatalf("unexpected error message: %v", err)
+	}
+}
+
+func TestUUIDRule(t *testing.T) {
+	validOpt := "550e8400-e29b-41d4-a716-446655440000"
+	invalidOpt := "not-a-uuid"
+
+	tests := []struct {
+		name    string
+		payload testUUIDStruct
+		wantErr bool
+		errSub  string
+	}{
+		{
+			name: "valid required and optional UUIDs",
+			payload: testUUIDStruct{
+				RequiredID: "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+				OptionalID: &validOpt,
+			},
+			wantErr: false,
+		},
+		{
+			name: "nil optional UUID passes",
+			payload: testUUIDStruct{
+				RequiredID: "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+				OptionalID: nil,
+			},
+			wantErr: false,
+		},
+		{
+			name: "missing required UUID fails",
+			payload: testUUIDStruct{
+				RequiredID: "",
+			},
+			wantErr: true,
+			errSub:  "required_id is required",
+		},
+		{
+			name: "invalid required UUID format fails",
+			payload: testUUIDStruct{
+				RequiredID: "12345",
+			},
+			wantErr: true,
+			errSub:  "required_id must be a valid uuid",
+		},
+		{
+			name: "invalid optional UUID format fails",
+			payload: testUUIDStruct{
+				RequiredID: "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+				OptionalID: &invalidOpt,
+			},
+			wantErr: true,
+			errSub:  "optional_id must be a valid uuid",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Struct(&tc.payload, SourceJSON)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tc.errSub)
+				}
+				if !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("expected error %q to contain %q", err.Error(), tc.errSub)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestBindAndValidateFormWithTextUnmarshaler(t *testing.T) {
+	tests := []struct {
+		name        string
+		formValues  url.Values
+		wantAppType enum.AppType
+		wantErr     bool
+		errSub      string
+	}{
+		{
+			name: "valid form with text enum",
+			formValues: url.Values{
+				"name":     {"web-client"},
+				"app_type": {"confidential"},
+			},
+			wantAppType: enum.AppTypeConfidential,
+			wantErr:     false,
+		},
+		{
+			name: "invalid form enum string fails UnmarshalText",
+			formValues: url.Values{
+				"name":     {"web-client"},
+				"app_type": {"internal"},
+			},
+			wantErr: true,
+			errSub:  "invalid app_type",
+		},
+		{
+			name: "missing required form enum fails validation",
+			formValues: url.Values{
+				"name": {"web-client"},
+			},
+			wantErr: true,
+			errSub:  "app_type is required",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.NewReader(tc.formValues.Encode())
+			req := httptest.NewRequest(http.MethodPost, "/apps", body)
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			var dst testAppRequest
+			err := BindAndValidateForm(req, &dst)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tc.errSub)
+				}
+				if !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("expected error %q to contain %q", err.Error(), tc.errSub)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if dst.AppType != tc.wantAppType {
+				t.Fatalf("got app_type %v, want %v", dst.AppType, tc.wantAppType)
+			}
+		})
+	}
+}
+
+func TestBindAndValidateJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		rawJSON     string
+		wantAppType enum.AppType
+		wantErr     bool
+		errSub      string
+	}{
+		{
+			name:        "valid JSON payload",
+			rawJSON:     `{"name":"mobile-sdk","app_type":"public"}`,
+			wantAppType: enum.AppTypePublic,
+			wantErr:     false,
+		},
+		{
+			name:    "unknown enum string fails JSON unmarshal",
+			rawJSON: `{"name":"mobile-sdk","app_type":"secret"}`,
+			wantErr: true,
+			errSub:  "invalid JSON payload",
+		},
+		{
+			name:    "missing required enum field fails validation",
+			rawJSON: `{"name":"mobile-sdk"}`,
+			wantErr: true,
+			errSub:  "app_type is required",
+		},
+		{
+			name:    "malformed JSON syntax fails",
+			rawJSON: `{"name":`,
+			wantErr: true,
+			errSub:  "invalid JSON payload",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/apps", bytes.NewBufferString(tc.rawJSON))
+			req.Header.Set("Content-Type", "application/json")
+
+			var dst testAppRequest
+			err := BindAndValidateJSON(req, &dst)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tc.errSub)
+				}
+				if !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("expected error %q to contain %q", err.Error(), tc.errSub)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if dst.AppType != tc.wantAppType {
+				t.Fatalf("got app_type %v, want %v", dst.AppType, tc.wantAppType)
+			}
+		})
+	}
+}
+
+func TestBindAndValidateQuery(t *testing.T) {
+	tests := []struct {
+		name        string
+		target      string
+		wantAppType enum.AppType
+		wantPage    int
+		wantErr     bool
+		errSub      string
+	}{
+		{
+			name:        "valid query params",
+			target:      "/apps?app_type=public&page=2",
+			wantAppType: enum.AppTypePublic,
+			wantPage:    2,
+			wantErr:     false,
+		},
+		{
+			name:    "invalid enum in query fails",
+			target:  "/apps?app_type=bad_type&page=1",
+			wantErr: true,
+			errSub:  "invalid app_type",
+		},
+		{
+			name:    "page below min fails validation",
+			target:  "/apps?app_type=public&page=0",
+			wantErr: true,
+			errSub:  "page must be at least 1",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+
+			var dst testListAppsQuery
+			err := BindAndValidateQuery(req, &dst)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tc.errSub)
+				}
+				if !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("expected error %q to contain %q", err.Error(), tc.errSub)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if dst.AppType != tc.wantAppType || dst.Page != tc.wantPage {
+				t.Fatalf("got %+v, want app_type=%v page=%d", dst, tc.wantAppType, tc.wantPage)
+			}
+		})
+	}
+}
+
+func TestBindAndValidatePUTJSONWithPathValue(t *testing.T) {
+	validID := "550e8400-e29b-41d4-a716-446655440000"
+
+	tests := []struct {
+		name    string
+		pathID  string
+		rawJSON string
+		wantErr bool
+		errSub  string
+	}{
+		{
+			name:    "valid path ID and JSON body",
+			pathID:  validID,
+			rawJSON: `{"name":"updated-app","app_type":"confidential"}`,
+			wantErr: false,
+		},
+		{
+			name:    "invalid path UUID fails validation",
+			pathID:  "not-a-uuid",
+			rawJSON: `{"name":"updated-app","app_type":"confidential"}`,
+			wantErr: true,
+			errSub:  "id must be a valid uuid",
+		},
+		{
+			name:    "missing path ID fails required",
+			pathID:  "",
+			rawJSON: `{"name":"updated-app","app_type":"confidential"}`,
+			wantErr: true,
+			errSub:  "id is required",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/apps/"+tc.pathID, bytes.NewBufferString(tc.rawJSON))
+			req.Header.Set("Content-Type", "application/json")
+			if tc.pathID != "" {
+				req.SetPathValue("id", tc.pathID)
+			}
+
+			var dst testUpdateAppRequest
+			err := BindAndValidatePUTJSON(req, &dst)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error containing %q, got nil", tc.errSub)
+				}
+				if !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("expected error %q to contain %q", err.Error(), tc.errSub)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if dst.ID != tc.pathID {
+				t.Fatalf("got ID %q, want %q", dst.ID, tc.pathID)
+			}
+		})
+	}
+}
