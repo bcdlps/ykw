@@ -2,16 +2,24 @@ package bootstrap
 
 import (
 	"bcdlps/ykw/internal/conf"
+	"bcdlps/ykw/internal/db"
+	"bcdlps/ykw/internal/glog"
+	"bcdlps/ykw/internal/password"
 	"bcdlps/ykw/internal/transport/http"
+	sqlassets "bcdlps/ykw/sql"
 	"context"
-	"fmt"
+	"database/sql"
 	"log"
+	"log/slog"
 	"sync"
 	"time"
 )
 
 var (
 	httpServer  *http.Server
+	logWriter   *glog.AsyncWriter
+	dbConn      *sql.DB
+	txManager   *db.TxManager
 	releaseOnce sync.Once
 )
 
@@ -20,15 +28,54 @@ func Setup() {
 		log.Fatalf("load config failed: %v", err)
 	}
 
+	cfg := conf.Get()
+	logger, aw, err := glog.SetupLogger(cfg.GLog)
+	if err != nil {
+		log.Fatalf("init logger failed: %v", err)
+	}
+	slog.SetDefault(logger)
+	logWriter = aw
+
+	password.Init()
+
+	initCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	conn, err := db.NewMySQL(initCtx, cfg.Database)
+	if err != nil {
+		slog.Error("init mysql failed", "err", err)
+		cleanupSetup()
+		log.Fatalf("init mysql failed: %v", err)
+	}
+	dbConn = conn
+
+	if err := db.RunMigrationsFS(initCtx, cfg.Database, sqlassets.MySQLMigrationsFS, "migrations/mysql"); err != nil {
+		slog.Error("run mysql migrations failed", "err", err)
+		cleanupSetup()
+		log.Fatalf("run mysql migrations failed: %v", err)
+	}
+
+	tm, err := db.NewTxManager(dbConn)
+	if err != nil {
+		slog.Error("init tx manager failed", "err", err)
+		cleanupSetup()
+		log.Fatalf("init tx manager failed: %v", err)
+	}
+	txManager = tm
+
 	srv, err := http.New()
 	if err != nil {
+		slog.Error("init http server failed", "err", err)
+		cleanupSetup()
 		log.Fatalf("init http server failed: %v", err)
 	}
 	httpServer = srv
 
 	go func() {
-		log.Printf("http server starting on %s", conf.Get().HTTP.Addr)
+		slog.Info("http server starting", "addr", cfg.HTTP.Addr)
 		if err := httpServer.Start(); err != nil {
+			slog.Error("http server stopped with error", "err", err)
+			cleanupSetup()
 			log.Fatalf("http server stopped with error: %v", err)
 		}
 	}()
@@ -36,22 +83,53 @@ func Setup() {
 
 func Release() {
 	releaseOnce.Do(func() {
-		if httpServer == nil {
-			return
+		if httpServer != nil {
+			shutdownTimeout := conf.Get().HTTP.ShutdownTimeout
+			if shutdownTimeout <= 0 {
+				shutdownTimeout = 10 * time.Second
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			defer cancel()
+
+			if err := httpServer.Shutdown(ctx); err != nil {
+				slog.Error("http server shutdown error", "err", err)
+			} else {
+				slog.Info("bye, ykw")
+			}
 		}
 
-		shutdownTimeout := conf.Get().HTTP.ShutdownTimeout
-		if shutdownTimeout <= 0 {
-			shutdownTimeout = 10 * time.Second
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
-
-		if err := httpServer.Shutdown(ctx); err != nil {
-			log.Printf("http server shutdown error: %v", err)
-			return
-		}
-		fmt.Println("bye, ykw")
+		cleanupSetup()
 	})
+}
+
+func TxManager() *db.TxManager {
+	return txManager
+}
+
+func cleanupSetup() {
+	closeDB()
+	closeLogWriter()
+}
+
+func closeDB() {
+	if dbConn == nil {
+		return
+	}
+
+	if err := dbConn.Close(); err != nil {
+		slog.Error("close mysql connection failed", "err", err)
+	}
+	dbConn = nil
+}
+
+func closeLogWriter() {
+	if logWriter == nil {
+		return
+	}
+
+	if err := logWriter.Close(); err != nil {
+		slog.Error("close log writer failed", "err", err)
+	}
+	logWriter = nil
 }

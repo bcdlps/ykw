@@ -4,7 +4,9 @@ import (
 	"bcdlps/ykw/pkg/fileutil"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -88,8 +90,202 @@ func (h *HTTP) validate() error {
 	return nil
 }
 
+type GLog struct {
+	FilePath   string     `json:"file_path"`
+	Level      slog.Level `json:"level"`
+	BufferSize int        `json:"buffer_size"`
+	MaxSizeMB  int        `json:"max_size_mb"`
+	MaxBackups int        `json:"max_backups"`
+}
+
+func (g *GLog) validate() error {
+	if g == nil {
+		return errors.New("glog config is nil")
+	}
+
+	if !Debug && strings.TrimSpace(g.FilePath) == "" {
+		return errors.New("glog.file_path cannot be empty when debug is false")
+	}
+
+	if g.BufferSize < 0 {
+		return fmt.Errorf("glog.buffer_size must be non-negative, got %d", g.BufferSize)
+	}
+
+	if g.MaxSizeMB < 0 {
+		return fmt.Errorf("glog.max_size_mb must be non-negative, got %d", g.MaxSizeMB)
+	}
+
+	if g.MaxSizeMB > 0 {
+		const maxInt64 = int64(^uint64(0) >> 1)
+		if int64(g.MaxSizeMB) > maxInt64/(1024*1024) {
+			return fmt.Errorf("glog.max_size_mb exceeds int64 limit, got %d", g.MaxSizeMB)
+		}
+	}
+
+	if g.MaxBackups < 0 {
+		return fmt.Errorf("glog.max_backups must be non-negative, got %d", g.MaxBackups)
+	}
+
+	switch g.Level {
+	case slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError:
+	default:
+		return fmt.Errorf("invalid glog.level: %d", g.Level)
+	}
+
+	return nil
+}
+
+type Password struct {
+	Time           uint32        `json:"time"`
+	Memory         uint32        `json:"memory"`
+	Threads        uint8         `json:"threads"`
+	KeyLength      uint32        `json:"key_length"`
+	SaltLen        uint32        `json:"salt_len"`
+	MaxConcurrency int           `json:"max_concurrency"`
+	WaitTimeout    time.Duration `json:"wait_timeout"`
+}
+
+func (p *Password) validate() error {
+	if p == nil {
+		return errors.New("password config is nil")
+	}
+	if p.Time == 0 || p.Time > 100 {
+		return fmt.Errorf("password.time must be between 1 and 100, got %d", p.Time)
+	}
+	if p.Threads == 0 || p.Threads > 64 {
+		return fmt.Errorf("password.threads must be between 1 and 64, got %d", p.Threads)
+	}
+	minMemory := 8 * 1024 * uint32(p.Threads)
+	if p.Memory < minMemory || p.Memory > 1<<20 {
+		return fmt.Errorf("password.memory must be between %d and %d, got %d", minMemory, 1<<20, p.Memory)
+	}
+	if p.KeyLength < 16 || p.KeyLength > 128 {
+		return fmt.Errorf("password.key_length must be between 16 and 128, got %d", p.KeyLength)
+	}
+	if p.SaltLen < 8 || p.SaltLen > 64 {
+		return fmt.Errorf("password.salt_len must be between 8 and 64, got %d", p.SaltLen)
+	}
+	if p.MaxConcurrency <= 0 {
+		return fmt.Errorf("password.max_concurrency must be greater than 0, got %d", p.MaxConcurrency)
+	}
+	if p.WaitTimeout <= 0 {
+		return fmt.Errorf("password.wait_timeout must be greater than 0, got %s", p.WaitTimeout)
+	}
+	return nil
+}
+
+const (
+	DBDriverMySQL = "mysql"
+)
+
+type Database struct {
+	Type     string `json:"type"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+	Database string `json:"database"`
+
+	MaxOpenConns    int           `json:"max_open_conns"`
+	MaxIdleConns    int           `json:"max_idle_conns"`
+	ConnMaxLifetime time.Duration `json:"conn_max_lifetime"`
+	ConnMaxIdleTime time.Duration `json:"conn_max_idle_time"`
+
+	ConnectTimeout time.Duration `json:"connect_timeout"`
+	ReadTimeout    time.Duration `json:"read_timeout"`
+	WriteTimeout   time.Duration `json:"write_timeout"`
+}
+
+func (d *Database) DriverType() string {
+	t := strings.ToLower(strings.TrimSpace(d.Type))
+	if t == "" {
+		return DBDriverMySQL
+	}
+	return t
+}
+
+func (d *Database) validate() error {
+	if d == nil {
+		return errors.New("database config is nil")
+	}
+
+	switch d.DriverType() {
+	case DBDriverMySQL:
+		if strings.TrimSpace(d.Host) == "" {
+			return errors.New("database.host cannot be empty")
+		}
+		if strings.TrimSpace(d.User) == "" {
+			return errors.New("database.user cannot be empty")
+		}
+		if strings.TrimSpace(d.Database) == "" {
+			return errors.New("database.database cannot be empty")
+		}
+		if d.Port < 1 || d.Port > 65535 {
+			return fmt.Errorf("database.port must be between 1 and 65535, got %d", d.Port)
+		}
+	default:
+		return fmt.Errorf("unsupported database.type %q", d.Type)
+	}
+
+	if d.MaxOpenConns < 1 {
+		return fmt.Errorf("database.max_open_conns must be greater than 0, got %d", d.MaxOpenConns)
+	}
+	if d.MaxIdleConns < 0 || d.MaxIdleConns > d.MaxOpenConns {
+		return fmt.Errorf("database.max_idle_conns must be between 0 and %d, got %d", d.MaxOpenConns, d.MaxIdleConns)
+	}
+	if d.ConnMaxLifetime < 0 {
+		return fmt.Errorf("database.conn_max_lifetime must be non-negative, got %s", d.ConnMaxLifetime)
+	}
+	if d.ConnMaxIdleTime < 0 {
+		return fmt.Errorf("database.conn_max_idle_time must be non-negative, got %s", d.ConnMaxIdleTime)
+	}
+	if d.ConnectTimeout <= 0 {
+		return fmt.Errorf("database.connect_timeout must be greater than 0, got %s", d.ConnectTimeout)
+	}
+	if d.ReadTimeout <= 0 {
+		return fmt.Errorf("database.read_timeout must be greater than 0, got %s", d.ReadTimeout)
+	}
+	if d.WriteTimeout <= 0 {
+		return fmt.Errorf("database.write_timeout must be greater than 0, got %s", d.WriteTimeout)
+	}
+
+	return nil
+}
+
+func (d *Database) DSN(multiStatements bool) (string, error) {
+	if d == nil {
+		return "", errors.New("database config is nil")
+	}
+
+	switch d.DriverType() {
+	case DBDriverMySQL:
+		params := url.Values{}
+		params.Set("charset", "utf8mb4")
+		params.Set("parseTime", "True")
+		params.Set("loc", "UTC")
+		if multiStatements {
+			params.Set("multiStatements", "true")
+		}
+
+		addr := net.JoinHostPort(d.Host, strconv.Itoa(d.Port))
+		return fmt.Sprintf(
+			"%s:%s@tcp(%s)/%s?%s",
+			d.User,
+			d.Password,
+			addr,
+			d.Database,
+			params.Encode(),
+		), nil
+	default:
+		return "", fmt.Errorf("unsupported database.type %q", d.Type)
+	}
+}
+
 type Config struct {
-	HTTP HTTP `json:"http"`
+	HTTP     HTTP     `json:"http"`
+	GLog     GLog     `json:"glog"`
+	Password Password `json:"password"`
+	Database Database `json:"database"`
 }
 
 func (c *Config) validate() error {
@@ -98,6 +294,18 @@ func (c *Config) validate() error {
 	}
 
 	if err := c.HTTP.validate(); err != nil {
+		return err
+	}
+
+	if err := c.GLog.validate(); err != nil {
+		return err
+	}
+
+	if err := c.Password.validate(); err != nil {
+		return err
+	}
+
+	if err := c.Database.validate(); err != nil {
 		return err
 	}
 
@@ -126,6 +334,37 @@ func defaultConfig() *Config {
 			ReadHeaderTimeout: 5 * time.Second,
 			MaxHeaderBytes:    1 << 20, // 1MB
 			MaxBodyBytes:      4 << 20, // 4MB
+		},
+		GLog: GLog{
+			FilePath:   "data/logs/app.log",
+			Level:      slog.LevelInfo,
+			BufferSize: 16384,
+			MaxSizeMB:  100,
+			MaxBackups: 7,
+		},
+		Password: Password{
+			Time:           3,
+			Memory:         1 << 15, // 32 MiB
+			Threads:        2,
+			KeyLength:      32,
+			SaltLen:        16,
+			MaxConcurrency: 8,
+			WaitTimeout:    5 * time.Second,
+		},
+		Database: Database{
+			Type:            DBDriverMySQL,
+			Host:            "127.0.0.1",
+			Port:            3306,
+			User:            "root",
+			Password:        "",
+			Database:        "ykw",
+			MaxOpenConns:    25,
+			MaxIdleConns:    25,
+			ConnMaxLifetime: 3 * time.Minute,
+			ConnMaxIdleTime: 1 * time.Minute,
+			ConnectTimeout:  5 * time.Second,
+			ReadTimeout:     10 * time.Second,
+			WriteTimeout:    10 * time.Second,
 		},
 	}
 }

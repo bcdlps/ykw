@@ -1,6 +1,9 @@
+//go:build !windows
+
 package main
 
 import (
+	"bcdlps/ykw/internal/conf"
 	"errors"
 	"fmt"
 	"os"
@@ -16,23 +19,32 @@ func startDaemon() error {
 	if pid, running := readRunningPID(); running {
 		return fmt.Errorf("already running (pid=%d)", pid)
 	}
+	removePIDFile()
 
 	if err := os.MkdirAll(filepath.Dir(pidFilePath), 0755); err != nil {
-		return fmt.Errorf("mkdir data dir: %w", err)
+		return fmt.Errorf("mkdir pid dir: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(logFilePath), 0755); err != nil {
+		return fmt.Errorf("mkdir log dir: %w", err)
 	}
 
 	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		return fmt.Errorf("open log file: %w", err)
 	}
-	defer logFile.Close()
 
 	exe, err := os.Executable()
 	if err != nil {
+		_ = logFile.Close()
 		return fmt.Errorf("find executable: %w", err)
 	}
 
-	cmd := exec.Command(exe, "-server")
+	args := []string{"-server"}
+	if conf.Debug {
+		args = append(args, "--debug")
+	}
+
+	cmd := exec.Command(exe, args...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Stdin = nil
@@ -41,8 +53,10 @@ func startDaemon() error {
 	}
 
 	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
 		return fmt.Errorf("start background process: %w", err)
 	}
+	_ = logFile.Close()
 
 	if err := writePIDFile(cmd.Process.Pid); err != nil {
 		_ = cmd.Process.Kill()
@@ -114,10 +128,31 @@ func printDaemonStatus() {
 }
 
 func writePIDFile(pid int) error {
-	if err := os.MkdirAll(filepath.Dir(pidFilePath), 0755); err != nil {
+	dir := filepath.Dir(pidFilePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(pidFilePath, []byte(strconv.Itoa(pid)+"\n"), 0644)
+
+	tmpFile, err := os.CreateTemp(dir, ".ykw.pid.*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmpFile.Name()
+
+	if _, err := tmpFile.WriteString(strconv.Itoa(pid) + "\n"); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, pidFilePath); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return nil
 }
 
 func removePIDFile() {

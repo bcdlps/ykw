@@ -2,33 +2,35 @@ package main
 
 import (
 	"bcdlps/ykw/internal/bootstrap"
+	"bcdlps/ykw/internal/conf"
 	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 )
 
-func runServerForeground(debug bool) {
-	if debug {
+func runServerForeground() {
+	if conf.Debug {
 		log.SetFlags(log.LstdFlags | log.Lshortfile | log.Lmicroseconds)
 		log.Println("debug logs on")
 	} else {
 		log.SetFlags(log.LstdFlags)
 	}
 
-	bootstrap.Setup()
-	defer bootstrap.Release()
-
 	if err := writePIDFile(os.Getpid()); err != nil {
 		log.Printf("write pid file failed: %v", err)
 	} else {
 		defer removePIDFile()
 	}
+
+	bootstrap.Setup()
+	defer bootstrap.Release()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -52,13 +54,13 @@ func runServerForeground(debug bool) {
 			if cmd == "" {
 				continue
 			}
-			log.Printf("[cmd] %s", cmd)
+			slog.Debug("console command received", "cmd", cmd)
 
 			switch cmd {
 			case "help", "?":
 				fmt.Println("commands: status, help, quit, exit, stop")
 			case "status":
-				fmt.Printf("up (pid=%d, debug=%v)\n", os.Getpid(), debug)
+				fmt.Printf("up (pid=%d, debug=%v)\n", os.Getpid(), conf.Debug)
 			case "quit", "exit", "stop":
 				fmt.Println("stopping server...")
 				return
@@ -71,11 +73,14 @@ func runServerForeground(debug bool) {
 
 func readConsoleCommands(r io.Reader, out chan<- string) {
 	defer close(out)
+	if r == nil {
+		return
+	}
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		out <- scanner.Text()
 	}
 	if err := scanner.Err(); err != nil {
-		log.Printf("read stdin failed: %v", err)
+		slog.Warn("read stdin failed", "err", err)
 	}
 }

@@ -2,8 +2,8 @@ version: 2
 
 sql:
   - engine: mysql
-    schema: db/migrations/mysql/
-    queries: db/queries/mysql/
+    schema: sql/migrations/mysql/
+    queries: sql/queries/mysql/
     gen:
       go:
         package: sqlc

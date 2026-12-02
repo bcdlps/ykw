@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bcdlps/ykw/internal/conf"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,8 +13,8 @@ import (
 )
 
 const (
-	pidFilePath = "data/ykw.pid"
-	logFilePath = "data/ykw.log"
+	pidFilePath = "data/daemon/ykw.pid"
+	logFilePath = "data/daemon/ykw.log"
 )
 
 type cliOptions struct {
@@ -22,7 +23,6 @@ type cliOptions struct {
 	stop    bool
 	restart bool
 	status  bool
-	debug   bool
 }
 
 func main() {
@@ -35,7 +35,7 @@ func main() {
 
 	switch {
 	case opts.server:
-		runServerForeground(opts.debug)
+		runServerForeground()
 	case opts.start:
 		if err := startDaemon(); err != nil {
 			log.Fatalf("start failed: %v", err)
@@ -66,7 +66,7 @@ func parseArgs(args []string) (cliOptions, error) {
 	fs.BoolVar(&opts.stop, "stop", false, "stop background daemon")
 	fs.BoolVar(&opts.restart, "restart", false, "restart background daemon")
 	fs.BoolVar(&opts.status, "status", false, "show daemon status")
-	fs.BoolVar(&opts.debug, "debug", false, "enable debug logs (server mode only)")
+	fs.BoolVar(&conf.Debug, "debug", false, "enable debug logs (server mode only)")
 
 	if err := fs.Parse(args); err != nil {
 		return opts, err
@@ -84,7 +84,7 @@ func parseArgs(args []string) (cliOptions, error) {
 	if modeCount > 1 {
 		return opts, errors.New("pick only one of -server, -start, -stop, -restart, or -status")
 	}
-	if opts.debug && !opts.server {
+	if conf.Debug && !opts.server {
 		return opts, errors.New("--debug only works with -server")
 	}
 
