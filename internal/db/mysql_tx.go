@@ -26,10 +26,13 @@ func NewTxManager(database *sql.DB) (*TxManager, error) {
 	}, nil
 }
 
-// WithinTransaction executes fn inside a MySQL transaction.
-//
-// The transaction rolls back when fn returns an error or panics,
-// and commits only when fn succeeds.
+func (m *TxManager) Queries() *sqlc.Queries {
+	if m == nil {
+		return nil
+	}
+	return m.queries
+}
+
 func (m *TxManager) WithinTransaction(
 	ctx context.Context,
 	opts *sql.TxOptions,
@@ -52,16 +55,13 @@ func (m *TxManager) WithinTransaction(
 		return fmt.Errorf("transaction: begin: %w", err)
 	}
 
-	// Safety rollback for callback errors, panics, or commit failures.
-	// Rollback after a committed transaction returns sql.ErrTxDone.
 	defer func() {
 		_ = tx.Rollback()
 	}()
 
 	qtx := m.queries.WithTx(tx)
-
 	if err := fn(ctx, qtx); err != nil {
-		return fmt.Errorf("transaction: execute: %w", err)
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {

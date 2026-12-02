@@ -2,9 +2,11 @@ package http
 
 import (
 	"bcdlps/ykw/internal/conf"
+	"bcdlps/ykw/internal/db"
 	"bcdlps/ykw/internal/transport/http/router"
 	"bcdlps/ykw/internal/wire"
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"net"
@@ -20,9 +22,19 @@ type Server struct {
 	shutdownTimeout time.Duration
 }
 
-func New() (*Server, error) {
+func New(sqlDB *sql.DB, txManager *db.TxManager) (*Server, error) {
+	if sqlDB == nil {
+		return nil, fmt.Errorf("http server: sql db is nil")
+	}
+
+	dbCfg := conf.Get().Database
 	cfg := conf.Get().HTTP
-	app := wire.InitApp()
+
+	app, err := wire.InitApp(dbCfg.DriverType(), sqlDB, txManager)
+	if err != nil {
+		return nil, fmt.Errorf("init wire app: %w", err)
+	}
+
 	engine, err := router.New(app)
 	if err != nil {
 		return nil, fmt.Errorf("build router: %w", err)

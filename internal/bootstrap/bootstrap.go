@@ -24,6 +24,14 @@ var (
 	releaseOnce sync.Once
 )
 
+func DB() *sql.DB {
+	return dbConn
+}
+
+func TxManager() *db.TxManager {
+	return txManager
+}
+
 func Setup() {
 	if err := conf.Load(); err != nil {
 		log.Fatalf("load config failed: %v", err)
@@ -48,7 +56,7 @@ func Setup() {
 	initCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	conn, err := db.NewMySQL(initCtx, cfg.Database)
+	conn, err := db.InitDB(initCtx, cfg.Database)
 	if err != nil {
 		slog.Error("init mysql failed", "err", err)
 		failSetup()
@@ -70,7 +78,7 @@ func Setup() {
 	}
 	txManager = tm
 
-	srv, err := http.New()
+	srv, err := http.New(dbConn, txManager)
 	if err != nil {
 		slog.Error("init http server failed", "err", err)
 		failSetup()
@@ -107,10 +115,6 @@ func Release() {
 
 		cleanupSetup()
 	})
-}
-
-func TxManager() *db.TxManager {
-	return txManager
 }
 
 func failSetup() {

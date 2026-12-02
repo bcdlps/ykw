@@ -1,13 +1,31 @@
 package db
 
 import (
-	"bcdlps/ykw/internal/conf"
 	"context"
 	"database/sql"
 	"fmt"
+	"sync"
+
+	"bcdlps/ykw/internal/conf"
 )
 
-func NewMySQL(ctx context.Context, cfg conf.Database) (*sql.DB, error) {
+var (
+	once     sync.Once
+	instance *sql.DB
+	initErr  error
+)
+
+func InitDB(ctx context.Context, cfg conf.Database) (*sql.DB, error) {
+	once.Do(func() {
+		instance, initErr = newMySQL(ctx, cfg)
+	})
+	if initErr != nil {
+		return nil, initErr
+	}
+	return instance, nil
+}
+
+func newMySQL(ctx context.Context, cfg conf.Database) (*sql.DB, error) {
 	if cfg.DriverType() != conf.DBDriverMySQL {
 		return nil, fmt.Errorf("mysql: unsupported database type %q", cfg.Type)
 	}
