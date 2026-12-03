@@ -104,7 +104,7 @@ func TestSignAndParseAccessToken(t *testing.T) {
 	userUUID := uuid.New()
 	sessionID := uuid.New()
 
-	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], sessionID, appID, 0, "192.168.1.25:54321", "Mozilla/5.0 Test")
+	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], sessionID, appID, "192.168.1.25:54321", "Mozilla/5.0 Test")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestSignWithECDSAKey(t *testing.T) {
 	)
 
 	userUUID := uuid.New()
-	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], uuid.New(), appID, 0, "10.0.0.5", "Go-http-client/1.1")
+	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], uuid.New(), appID, "10.0.0.5", "Go-http-client/1.1")
 	if err != nil {
 		t.Fatalf("SignAccessToken with ECDSA failed: %v", err)
 	}
@@ -173,19 +173,18 @@ func TestSignWithECDSAKey(t *testing.T) {
 }
 
 func TestHMACSignAndParseWithRotation(t *testing.T) {
-	ctx := context.Background()
 	mgr := newTestHMACManager(true)
 
 	userUUID := uuid.New()
 	sessionID := uuid.New()
 	appID := int64(0)
 
-	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], sessionID, appID, 0, "192.168.1.10:8080", "Agent/1.0")
+	tokenStr, err := mgr.SignAccessToken(userUUID[:], sessionID, appID, "192.168.1.10:8080", "Agent/1.0")
 	if err != nil {
 		t.Fatalf("HMAC SignAccessToken failed: %v", err)
 	}
 
-	claims, err := mgr.Parse(ctx, tokenStr, "192.168.1.50:9090", "Agent/1.0")
+	claims, err := mgr.Parse(tokenStr, "192.168.1.50:9090", "Agent/1.0")
 	if err != nil {
 		t.Fatalf("HMAC Parse failed: %v", err)
 	}
@@ -211,16 +210,16 @@ func TestHMACSignAndParseWithRotation(t *testing.T) {
 		WithHMACFingerprintSecret(testFingerprintSecret),
 		WithHMACEnforceFingerprint(true),
 	)
-	rotatedToken, err := oldSigner.SignAccessToken(ctx, userUUID[:], sessionID, appID, 0, "192.168.1.10", "Agent/1.0")
+	rotatedToken, err := oldSigner.SignAccessToken(userUUID[:], sessionID, appID, "192.168.1.10", "Agent/1.0")
 	if err != nil {
 		t.Fatalf("oldSigner SignAccessToken failed: %v", err)
 	}
-	if _, err := mgr.Parse(ctx, rotatedToken, "192.168.1.12", "Agent/1.0"); err != nil {
+	if _, err := mgr.Parse(rotatedToken, "192.168.1.12", "Agent/1.0"); err != nil {
 		t.Fatalf("expected rotated token signed with previous secret to pass: %v", err)
 	}
 
 	// Mismatched fingerprint should fail.
-	if _, err := mgr.Parse(ctx, tokenStr, "192.168.2.50", "Agent/1.0"); !errors.Is(err, ErrFingerprintMismatch) {
+	if _, err := mgr.Parse(tokenStr, "192.168.2.50", "Agent/1.0"); !errors.Is(err, ErrFingerprintMismatch) {
 		t.Fatalf("expected ErrFingerprintMismatch on subnet change, got %v", err)
 	}
 }
@@ -231,7 +230,7 @@ func TestFingerprintValidation(t *testing.T) {
 	mgr, appID, _ := newTestManager(t, priv, true)
 
 	uid := uuid.New()
-	tokenStr, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, time.Minute, "192.168.10.2", "Browser/1.0")
+	tokenStr, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, "192.168.10.2", "Browser/1.0")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}
@@ -330,7 +329,7 @@ func TestParseErrors(t *testing.T) {
 	}
 
 	uid := uuid.New()
-	validToken, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, time.Minute, "127.0.0.1", "ua")
+	validToken, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, "127.0.0.1", "ua")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}

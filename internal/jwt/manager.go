@@ -66,15 +66,8 @@ func New(keys KeyProvider, opts ...Option) *Manager {
 	return m
 }
 
-func (m *Manager) SignAccessToken(ctx context.Context, userUUID []byte, sessionID uuid.UUID, appID int64, ttl time.Duration, ip, userAgent string) (string, error) {
-	effectiveTTL := ttl
-	if effectiveTTL <= 0 {
-		effectiveTTL = m.accessTokenTTL
-	}
-	if effectiveTTL <= 0 {
-		return "", fmt.Errorf("access token ttl must be greater than 0")
-	}
-	return m.sign(ctx, userUUID, sessionID, appID, effectiveTTL, ip, userAgent)
+func (m *Manager) SignAccessToken(ctx context.Context, userUUID []byte, sessionID uuid.UUID, appID int64, ip, userAgent string) (string, error) {
+	return m.sign(ctx, userUUID, sessionID, appID, m.accessTokenTTL, ip, userAgent)
 }
 
 func (m *Manager) sign(ctx context.Context, userUUID []byte, sessionID uuid.UUID, appID int64, ttl time.Duration, ip, userAgent string) (string, error) {

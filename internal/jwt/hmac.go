@@ -1,7 +1,6 @@
 package jwt
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -95,27 +94,11 @@ func (m *HMACManager) candidateSecrets() [][]byte {
 }
 
 func (m *HMACManager) SignAccessToken(
-	ctx context.Context,
 	userUUID []byte,
 	sessionID uuid.UUID,
 	appID int64,
-	ttl time.Duration,
 	ip, userAgent string,
 ) (string, error) {
-	_ = ctx
-
-	if len(m.signingSecret) == 0 {
-		return "", fmt.Errorf("hmac signing secret is not configured")
-	}
-
-	effectiveTTL := ttl
-	if effectiveTTL <= 0 {
-		effectiveTTL = m.accessTokenTTL
-	}
-	if effectiveTTL <= 0 {
-		return "", fmt.Errorf("access token ttl must be greater than 0")
-	}
-
 	uid, err := uuid.FromBytes(userUUID)
 	if err != nil {
 		return "", fmt.Errorf("invalid user uuid: %w", err)
@@ -134,7 +117,7 @@ func (m *HMACManager) SignAccessToken(
 		JwtID(uuid.NewString()).
 		Subject(uidStr).
 		IssuedAt(now).
-		Expiration(now.Add(effectiveTTL)).
+		Expiration(now.Add(m.accessTokenTTL)).
 		Claim("app_id", appID).
 		Claim("sid", sessionID.String()).
 		Claim("fp", fp)
@@ -160,12 +143,9 @@ func (m *HMACManager) SignAccessToken(
 }
 
 func (m *HMACManager) Parse(
-	ctx context.Context,
 	tokenString string,
 	currentIP, currentUserAgent string,
 ) (*Claims, error) {
-	_ = ctx
-
 	candidates := m.candidateSecrets()
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("%w: no hmac secret configured", ErrInvalidToken)
