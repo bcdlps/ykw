@@ -13,6 +13,9 @@ func New(app *wire.App) (http.Handler, error) {
 
 	mux.HandleFunc("GET /{$}", app.Health.Welcome)
 	mux.HandleFunc("GET /healthz", app.Health.Healthz)
+
+	mux.HandleFunc("POST /api/users/login", app.User.Login)
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = fmt.Fprintln(w, "not found")

@@ -28,6 +28,14 @@ func NewAppRepository(txManager *db.TxManager) (*AppRepository, error) {
 
 var _ service.AppRepository = (*AppRepository)(nil)
 
+func (r *AppRepository) Tx(
+	ctx context.Context,
+	opts *sql.TxOptions,
+	fn func(ctx context.Context, q *sqlc.Queries) error,
+) error {
+	return r.txManager.WithinTransaction(ctx, opts, fn)
+}
+
 func (r *AppRepository) Create(ctx context.Context, params service.CreateAppParams) error {
 	err := r.queries.AppCreate(ctx, sqlc.AppCreateParams{
 		ClientID:         params.ClientID,

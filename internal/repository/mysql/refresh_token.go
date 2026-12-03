@@ -10,8 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 type RefreshTokenRepository struct {
@@ -30,6 +28,14 @@ func NewRefreshTokenRepository(txManager *db.TxManager) (*RefreshTokenRepository
 }
 
 var _ service.RefreshTokenRepository = (*RefreshTokenRepository)(nil)
+
+func (r *RefreshTokenRepository) Tx(
+	ctx context.Context,
+	opts *sql.TxOptions,
+	fn func(ctx context.Context, q *sqlc.Queries) error,
+) error {
+	return r.txManager.WithinTransaction(ctx, opts, fn)
+}
 
 func (r *RefreshTokenRepository) Create(ctx context.Context, params service.CreateRefreshTokenParams) error {
 	err := r.queries.RefreshTokenCreate(ctx, sqlc.RefreshTokenCreateParams{
@@ -70,7 +76,7 @@ func (r *RefreshTokenRepository) GetByIdentity(ctx context.Context, identity [32
 	return mapRefreshTokenRow(row)
 }
 
-func (r *RefreshTokenRepository) GetByJTI(ctx context.Context, jti uuid.UUID) (service.RefreshToken, error) {
+func (r *RefreshTokenRepository) GetByJTI(ctx context.Context, jti []byte) (service.RefreshToken, error) {
 	row, err := r.queries.RefreshTokenGetByJTI(ctx, jti)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

@@ -40,7 +40,9 @@ func runRotateSecret(rawTarget string) error {
 			nextCfg.Cookie.PreviousSecrets = prependRotatedKey(nextCfg.Cookie.Secret, nextCfg.Cookie.PreviousSecrets, maxRotatedHistoryKeys)
 			nextCfg.Cookie.Secret = random.MustAlphanumeric(defaultSecretLen)
 		case secretTargetJWT:
-			nextCfg.JWT.PreviousSecrets = prependRotatedKey(nextCfg.JWT.FingerprintSecret, nextCfg.JWT.PreviousSecrets, maxRotatedHistoryKeys)
+			nextCfg.JWT.PreviousSigningSecrets = prependRotatedKey(nextCfg.JWT.SigningSecret, nextCfg.JWT.PreviousSigningSecrets, maxRotatedHistoryKeys)
+			nextCfg.JWT.SigningSecret = random.MustAlphanumeric(defaultSecretLen)
+			nextCfg.JWT.PreviousFingerprintSecrets = prependRotatedKey(nextCfg.JWT.FingerprintSecret, nextCfg.JWT.PreviousFingerprintSecrets, maxRotatedHistoryKeys)
 			nextCfg.JWT.FingerprintSecret = random.MustAlphanumeric(defaultSecretLen)
 		case secretTargetHash:
 			nextCfg.Hash.PreviousSecrets = prependRotatedKey(nextCfg.Hash.MACSecret, nextCfg.Hash.PreviousSecrets, maxRotatedHistoryKeys)
@@ -131,6 +133,7 @@ func cloneConfig(src *conf.Config) *conf.Config {
 	cp.Cookie.PreviousSecrets = append([]string(nil), src.Cookie.PreviousSecrets...)
 	cp.Crypto.PreviousKeys = append([]string(nil), src.Crypto.PreviousKeys...)
 	cp.Hash.PreviousSecrets = append([]string(nil), src.Hash.PreviousSecrets...)
-	cp.JWT.PreviousSecrets = append([]string(nil), src.JWT.PreviousSecrets...)
+	cp.JWT.PreviousSigningSecrets = append([]string(nil), src.JWT.PreviousSigningSecrets...)
+	cp.JWT.PreviousFingerprintSecrets = append([]string(nil), src.JWT.PreviousFingerprintSecrets...)
 	return &cp
 }

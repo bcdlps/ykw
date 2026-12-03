@@ -1,8 +1,10 @@
 package service
 
 import (
+	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -47,6 +49,7 @@ type UpdateAppParams struct {
 }
 
 type AppRepository interface {
+	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
 	Create(ctx context.Context, params CreateAppParams) error
 	Get(ctx context.Context, id int64) (App, error)
 	GetByClientID(ctx context.Context, clientID string) (App, error)

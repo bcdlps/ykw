@@ -1,12 +1,12 @@
 package service
 
 import (
+	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
 	"context"
+	"database/sql"
 	"errors"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 var (
@@ -18,7 +18,7 @@ var (
 type Keypair struct {
 	ID          int64
 	AppID       int64
-	KID         uuid.UUID
+	KID         []byte
 	Algorithm   enum.KeypairAlgorithm
 	PublicKey   string
 	PrivateKey  []byte
@@ -31,7 +31,7 @@ type Keypair struct {
 
 type CreateKeypairParams struct {
 	AppID       int64
-	KID         uuid.UUID
+	KID         []byte
 	Algorithm   enum.KeypairAlgorithm
 	PublicKey   string
 	PrivateKey  []byte
@@ -41,9 +41,10 @@ type CreateKeypairParams struct {
 }
 
 type KeypairRepository interface {
+	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
 	Create(ctx context.Context, params CreateKeypairParams) error
 	Get(ctx context.Context, id int64) (Keypair, error)
-	GetByKID(ctx context.Context, kid uuid.UUID) (Keypair, error)
+	GetByKID(ctx context.Context, kid []byte) (Keypair, error)
 	GetActiveByApp(ctx context.Context, appID int64, activeStatus enum.KeypairStatus) (Keypair, error)
 	ExistsActiveByApp(ctx context.Context, appID int64, activeStatus enum.KeypairStatus) (bool, error)
 	CountByAppStatus(ctx context.Context, appID int64, status enum.KeypairStatus) (int64, error)

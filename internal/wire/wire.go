@@ -9,6 +9,7 @@ import (
 
 	"bcdlps/ykw/internal/conf"
 	"bcdlps/ykw/internal/db"
+	"bcdlps/ykw/internal/jwt"
 	"bcdlps/ykw/internal/repository/mysql"
 	"bcdlps/ykw/internal/service"
 	"bcdlps/ykw/internal/transport/http/handler"
@@ -25,7 +26,41 @@ type App struct {
 	RefreshToken *handler.RefreshTokenHandler
 }
 
+func provideAsymmetricJWTManager(keyProvider jwt.KeyProvider) *jwt.Manager {
+	cfg := conf.Get().JWT
+	return jwt.New(
+		keyProvider,
+		jwt.WithIssuer(cfg.Issuer),
+		jwt.WithAudience(cfg.Audience),
+		jwt.WithLeeway(cfg.Leeway),
+		jwt.WithAccessTokenTTL(cfg.AccessTokenTTL),
+		jwt.WithFingerprintSecret(cfg.FingerprintSecret),
+		jwt.WithEnforceFingerprint(cfg.EnforceFingerprint),
+	)
+}
+
+func provideHMACManager() *jwt.HMACManager {
+	cfg := conf.Get().JWT
+	return jwt.NewHMACManager(
+		jwt.WithHMACSigningSecret(cfg.SigningSecret),
+		jwt.WithHMACVerifySecrets(cfg.AllSigningSecrets()),
+		jwt.WithHMACIssuer(cfg.Issuer),
+		jwt.WithHMACAudience(cfg.Audience),
+		jwt.WithHMACLeeway(cfg.Leeway),
+		jwt.WithHMACAccessTokenTTL(cfg.AccessTokenTTL),
+		jwt.WithHMACFingerprintSecret(cfg.FingerprintSecret),
+		jwt.WithHMACEnforceFingerprint(cfg.EnforceFingerprint),
+	)
+}
+
+var jwtProviderSet = wire.NewSet(
+	provideHMACManager,
+	wire.Bind(new(service.HMACTokenSigner), new(*jwt.HMACManager)),
+)
+
 var appProviderSet = wire.NewSet(
+	jwtProviderSet,
+
 	handler.NewHealthHandler,
 
 	handler.NewUserHandler,
@@ -63,15 +98,15 @@ var mysqlProviderSet = wire.NewSet(
 	wire.Bind(new(service.AppRepository), new(*mysql.AppRepository)),
 )
 
-func initMySQLApp(sqlDB *sql.DB, txManager *db.TxManager) (*App, error) {
+func initMySQLApp(db *sql.DB, txManager *db.TxManager) (*App, error) {
 	wire.Build(appProviderSet, mysqlProviderSet)
 	return nil, nil
 }
 
-func InitApp(driverType string, sqlDB *sql.DB, txManager *db.TxManager) (*App, error) {
+func InitApp(driverType string, db *sql.DB, txManager *db.TxManager) (*App, error) {
 	switch driverType {
 	case conf.DBDriverMySQL:
-		return initMySQLApp(sqlDB, txManager)
+		return initMySQLApp(db, txManager)
 	default:
 		return nil, fmt.Errorf("unsupported db driver: %s", driverType)
 	}

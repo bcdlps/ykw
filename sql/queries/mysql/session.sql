@@ -1,4 +1,4 @@
--- name: SessionCreate :exec
+-- name: SessionCreate :execlastid
 insert into session (
     realm,
     app_id,

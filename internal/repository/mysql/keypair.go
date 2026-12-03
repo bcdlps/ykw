@@ -10,8 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 type KeypairRepository struct {
@@ -30,6 +28,14 @@ func NewKeypairRepository(txManager *db.TxManager) (*KeypairRepository, error) {
 }
 
 var _ service.KeypairRepository = (*KeypairRepository)(nil)
+
+func (r *KeypairRepository) Tx(
+	ctx context.Context,
+	opts *sql.TxOptions,
+	fn func(ctx context.Context, q *sqlc.Queries) error,
+) error {
+	return r.txManager.WithinTransaction(ctx, opts, fn)
+}
 
 func (r *KeypairRepository) Create(ctx context.Context, params service.CreateKeypairParams) error {
 	err := r.queries.KeypairCreate(ctx, sqlc.KeypairCreateParams{
@@ -60,7 +66,7 @@ func (r *KeypairRepository) Get(ctx context.Context, id int64) (service.Keypair,
 	return mapKeypairRow(row.ID, row.AppID, row.Kid, row.Algorithm, row.PublicKey, row.PrivateKey, row.Status, row.ActivatedAt, row.RetiredAt, row.CreatedAt, row.UpdatedAt), nil
 }
 
-func (r *KeypairRepository) GetByKID(ctx context.Context, kid uuid.UUID) (service.Keypair, error) {
+func (r *KeypairRepository) GetByKID(ctx context.Context, kid []byte) (service.Keypair, error) {
 	row, err := r.queries.KeypairGetByKID(ctx, kid)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -241,7 +247,7 @@ func (r *KeypairRepository) Rotate(
 
 func mapKeypairRow(
 	id, appID int64,
-	kid uuid.UUID,
+	kid []byte,
 	algorithm enum.KeypairAlgorithm,
 	publicKey string,
 	privateKey []byte,

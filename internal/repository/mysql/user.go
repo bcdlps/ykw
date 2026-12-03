@@ -28,6 +28,14 @@ func NewUserRepository(txManager *db.TxManager) (*UserRepository, error) {
 	}, nil
 }
 
+func (r *UserRepository) Tx(
+	ctx context.Context,
+	opts *sql.TxOptions,
+	fn func(ctx context.Context, q *sqlc.Queries) error,
+) error {
+	return r.txManager.WithinTransaction(ctx, opts, fn)
+}
+
 var _ service.UserRepository = (*UserRepository)(nil)
 
 func (r *UserRepository) Create(ctx context.Context, params service.CreateUserParams) error {

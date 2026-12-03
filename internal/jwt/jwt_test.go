@@ -1,6 +1,7 @@
 package jwt
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -17,7 +18,11 @@ import (
 	jwtlib "github.com/lestrrat-go/jwx/v4/jwt"
 )
 
-const testFingerprintSecret = "0123456789abcdef0123456789abcdef" // 32 bytes ASCII
+const (
+	testFingerprintSecret = "0123456789abcdef0123456789abcdef"
+	testHMACSecretPrimary = "primary-hmac-secret-0123456789ab"
+	testHMACSecretOld     = "previous-hmac-secret-0123456789a"
+)
 
 func mustGenerateRSAKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
@@ -37,9 +42,9 @@ func mustGenerateECDSAKey(t *testing.T) *ecdsa.PrivateKey {
 	return key
 }
 
-func newTestManager(t *testing.T, priv *rsa.PrivateKey, enforceFP bool) (*Manager, int, uuid.UUID) {
+func newTestManager(t *testing.T, priv *rsa.PrivateKey, enforceFP bool) (*Manager, int64, uuid.UUID) {
 	t.Helper()
-	appID := 1001
+	appID := int64(1001)
 	kid := uuid.New()
 	provider := NewMemoryKeyProvider(appID, kid, priv)
 
@@ -53,6 +58,19 @@ func newTestManager(t *testing.T, priv *rsa.PrivateKey, enforceFP bool) (*Manage
 		WithEnforceFingerprint(enforceFP),
 	)
 	return mgr, appID, kid
+}
+
+func newTestHMACManager(enforceFP bool) *HMACManager {
+	return NewHMACManager(
+		WithHMACSigningSecret(testHMACSecretPrimary),
+		WithHMACVerifySecrets([]string{testHMACSecretOld}),
+		WithHMACIssuer("ykw-auth"),
+		WithHMACAudience("ykw-api"),
+		WithHMACLeeway(5*time.Second),
+		WithHMACAccessTokenTTL(15*time.Minute),
+		WithHMACFingerprintSecret(testFingerprintSecret),
+		WithHMACEnforceFingerprint(enforceFP),
+	)
 }
 
 func TestPublicKeyToJWK(t *testing.T) {
@@ -86,8 +104,7 @@ func TestSignAndParseAccessToken(t *testing.T) {
 	userUUID := uuid.New()
 	sessionID := uuid.New()
 
-	// Pass ttl <= 0 to verify fallback to AccessTokenTTL option.
-	tokenStr, err := mgr.SignAccessToken(ctx, userUUID, sessionID, appID, 0, "192.168.1.25:54321", "Mozilla/5.0 Test")
+	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], sessionID, appID, 0, "192.168.1.25:54321", "Mozilla/5.0 Test")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}
@@ -95,7 +112,6 @@ func TestSignAndParseAccessToken(t *testing.T) {
 		t.Fatal("expected non-empty token string")
 	}
 
-	// Same /24 subnet and port stripped should match fingerprint.
 	claims, err := mgr.Parse(ctx, tokenStr, "192.168.1.99:41234", "Mozilla/5.0 Test")
 	if err != nil {
 		t.Fatalf("Parse failed: %v", err)
@@ -103,8 +119,8 @@ func TestSignAndParseAccessToken(t *testing.T) {
 	if claims.AppID != appID {
 		t.Fatalf("expected appID %d, got %d", appID, claims.AppID)
 	}
-	if claims.UserUUID != userUUID {
-		t.Fatalf("expected UserUUID %s, got %s", userUUID, claims.UserUUID)
+	if !bytes.Equal(claims.UserUUID, userUUID[:]) {
+		t.Fatalf("expected UserUUID %x, got %x", userUUID[:], claims.UserUUID)
 	}
 	if claims.SessionID != sessionID {
 		t.Fatalf("expected SessionID %s, got %s", sessionID, claims.SessionID)
@@ -126,7 +142,7 @@ func TestSignAndParseAccessToken(t *testing.T) {
 func TestSignWithECDSAKey(t *testing.T) {
 	ctx := context.Background()
 	ecPriv := mustGenerateECDSAKey(t)
-	appID := 2002
+	appID := int64(2002)
 	kid := uuid.New()
 	provider := NewMemoryKeyProvider(appID, kid, ecPriv)
 
@@ -138,7 +154,8 @@ func TestSignWithECDSAKey(t *testing.T) {
 		WithFingerprintSecret(testFingerprintSecret),
 	)
 
-	tokenStr, err := mgr.SignAccessToken(ctx, uuid.New(), uuid.New(), appID, 0, "10.0.0.5", "Go-http-client/1.1")
+	userUUID := uuid.New()
+	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], uuid.New(), appID, 0, "10.0.0.5", "Go-http-client/1.1")
 	if err != nil {
 		t.Fatalf("SignAccessToken with ECDSA failed: %v", err)
 	}
@@ -150,6 +167,62 @@ func TestSignWithECDSAKey(t *testing.T) {
 	if claims.AppID != appID {
 		t.Fatalf("expected appID %d, got %d", appID, claims.AppID)
 	}
+	if claims.Subject != userUUID.String() {
+		t.Fatalf("expected Subject %s, got %s", userUUID.String(), claims.Subject)
+	}
+}
+
+func TestHMACSignAndParseWithRotation(t *testing.T) {
+	ctx := context.Background()
+	mgr := newTestHMACManager(true)
+
+	userUUID := uuid.New()
+	sessionID := uuid.New()
+	appID := int64(0)
+
+	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], sessionID, appID, 0, "192.168.1.10:8080", "Agent/1.0")
+	if err != nil {
+		t.Fatalf("HMAC SignAccessToken failed: %v", err)
+	}
+
+	claims, err := mgr.Parse(ctx, tokenStr, "192.168.1.50:9090", "Agent/1.0")
+	if err != nil {
+		t.Fatalf("HMAC Parse failed: %v", err)
+	}
+	if claims.AppID != appID {
+		t.Fatalf("expected appID %d, got %d", appID, claims.AppID)
+	}
+	if claims.Subject != userUUID.String() {
+		t.Fatalf("expected Subject %s, got %s", userUUID.String(), claims.Subject)
+	}
+	if !bytes.Equal(claims.UserUUID, userUUID[:]) {
+		t.Fatalf("expected UserUUID %x, got %x", userUUID[:], claims.UserUUID)
+	}
+	if claims.SessionID != sessionID {
+		t.Fatalf("expected SessionID %s, got %s", sessionID, claims.SessionID)
+	}
+
+	// Token signed with previous secret should still verify during rotation window.
+	oldSigner := NewHMACManager(
+		WithHMACSigningSecret(testHMACSecretOld),
+		WithHMACIssuer("ykw-auth"),
+		WithHMACAudience("ykw-api"),
+		WithHMACAccessTokenTTL(10*time.Minute),
+		WithHMACFingerprintSecret(testFingerprintSecret),
+		WithHMACEnforceFingerprint(true),
+	)
+	rotatedToken, err := oldSigner.SignAccessToken(ctx, userUUID[:], sessionID, appID, 0, "192.168.1.10", "Agent/1.0")
+	if err != nil {
+		t.Fatalf("oldSigner SignAccessToken failed: %v", err)
+	}
+	if _, err := mgr.Parse(ctx, rotatedToken, "192.168.1.12", "Agent/1.0"); err != nil {
+		t.Fatalf("expected rotated token signed with previous secret to pass: %v", err)
+	}
+
+	// Mismatched fingerprint should fail.
+	if _, err := mgr.Parse(ctx, tokenStr, "192.168.2.50", "Agent/1.0"); !errors.Is(err, ErrFingerprintMismatch) {
+		t.Fatalf("expected ErrFingerprintMismatch on subnet change, got %v", err)
+	}
 }
 
 func TestFingerprintValidation(t *testing.T) {
@@ -157,18 +230,17 @@ func TestFingerprintValidation(t *testing.T) {
 	priv := mustGenerateRSAKey(t)
 	mgr, appID, _ := newTestManager(t, priv, true)
 
-	tokenStr, err := mgr.SignAccessToken(ctx, uuid.New(), uuid.New(), appID, time.Minute, "192.168.10.2", "Browser/1.0")
+	uid := uuid.New()
+	tokenStr, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, time.Minute, "192.168.10.2", "Browser/1.0")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}
 
-	// Different /24 subnet should trigger fingerprint mismatch.
 	_, err = mgr.Parse(ctx, tokenStr, "192.168.20.2", "Browser/1.0")
 	if !errors.Is(err, ErrFingerprintMismatch) {
 		t.Fatalf("expected ErrFingerprintMismatch on subnet change, got %v", err)
 	}
 
-	// Different User-Agent should trigger fingerprint mismatch.
 	_, err = mgr.Parse(ctx, tokenStr, "192.168.10.2", "Browser/2.0")
 	if !errors.Is(err, ErrFingerprintMismatch) {
 		t.Fatalf("expected ErrFingerprintMismatch on UA change, got %v", err)
@@ -189,7 +261,6 @@ func TestEnforceFingerprintRejectsMissingClaim(t *testing.T) {
 		IssuedAt(now).
 		Expiration(now.Add(5*time.Minute)).
 		Claim("app_id", 1001).
-		Claim("uid", uuid.NewString()).
 		Claim("sid", uuid.NewString()).
 		Build()
 	if err != nil {
@@ -220,13 +291,11 @@ func TestParseErrors(t *testing.T) {
 	priv := mustGenerateRSAKey(t)
 	mgr, appID, kid := newTestManager(t, priv, false)
 
-	// Malformed token string.
 	_, err := mgr.Parse(ctx, "not-a-jwt", "127.0.0.1", "ua")
 	if !errors.Is(err, ErrInvalidToken) {
 		t.Fatalf("expected ErrInvalidToken for malformed token, got %v", err)
 	}
 
-	// Expired token (past leeway window).
 	now := time.Now().UTC()
 	expToken, err := jwtlib.NewBuilder().
 		JwtID(uuid.NewString()).
@@ -236,7 +305,6 @@ func TestParseErrors(t *testing.T) {
 		IssuedAt(now.Add(-2*time.Hour)).
 		Expiration(now.Add(-1*time.Hour)).
 		Claim("app_id", appID).
-		Claim("uid", uuid.NewString()).
 		Claim("sid", uuid.NewString()).
 		Build()
 	if err != nil {
@@ -261,8 +329,8 @@ func TestParseErrors(t *testing.T) {
 		t.Fatalf("expected ErrInvalidToken for expired token, got %v", err)
 	}
 
-	// Tampered payload/signature.
-	validToken, err := mgr.SignAccessToken(ctx, uuid.New(), uuid.New(), appID, time.Minute, "127.0.0.1", "ua")
+	uid := uuid.New()
+	validToken, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, time.Minute, "127.0.0.1", "ua")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}
@@ -281,29 +349,43 @@ func TestParseClaimsValidationErrors(t *testing.T) {
 		t.Fatal("expected error for nil token")
 	}
 
-	// Invalid uid format.
-	badUIDToken, err := jwtlib.NewBuilder().
+	badSubToken, err := jwtlib.NewBuilder().
+		Subject("not-a-uuid").
 		Claim("app_id", 1).
-		Claim("uid", "not-a-uuid").
 		Claim("sid", uuid.NewString()).
 		Build()
 	if err != nil {
 		t.Fatalf("build token failed: %v", err)
 	}
-	if _, err := ParseClaims(badUIDToken); err == nil {
-		t.Fatal("expected error for invalid uid claim")
+	if _, err := ParseClaims(badSubToken); err == nil {
+		t.Fatal("expected error for invalid subject claim")
 	}
 
-	// Invalid app_id value.
-	badAppIDToken, err := jwtlib.NewBuilder().
-		Claim("app_id", 0).
-		Claim("uid", uuid.NewString()).
+	negAppIDToken, err := jwtlib.NewBuilder().
+		Subject(uuid.NewString()).
+		Claim("app_id", -1).
 		Claim("sid", uuid.NewString()).
 		Build()
 	if err != nil {
 		t.Fatalf("build token failed: %v", err)
 	}
-	if _, err := ParseClaims(badAppIDToken); err == nil {
-		t.Fatal("expected error for non-positive app_id claim")
+	if _, err := ParseClaims(negAppIDToken); err == nil {
+		t.Fatal("expected error for negative app_id claim")
+	}
+
+	zeroAppIDToken, err := jwtlib.NewBuilder().
+		Subject(uuid.NewString()).
+		Claim("app_id", 0).
+		Claim("sid", uuid.NewString()).
+		Build()
+	if err != nil {
+		t.Fatalf("build token failed: %v", err)
+	}
+	claims, err := ParseClaims(zeroAppIDToken)
+	if err != nil {
+		t.Fatalf("expected zero app_id claim to be valid, got %v", err)
+	}
+	if claims.AppID != 0 {
+		t.Fatalf("expected AppID 0, got %d", claims.AppID)
 	}
 }

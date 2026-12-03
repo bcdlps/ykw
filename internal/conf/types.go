@@ -318,13 +318,16 @@ func (h *Hash) AllSecrets() []string {
 }
 
 type JWT struct {
-	Issuer             string        `json:"issuer"`
-	Audience           string        `json:"audience"`
-	Leeway             time.Duration `json:"leeway"`
-	AccessTokenTTL     time.Duration `json:"access_token_ttl"`
-	FingerprintSecret  string        `json:"fingerprint_secret"`
-	PreviousSecrets    []string      `json:"previous_secrets"`
-	EnforceFingerprint bool          `json:"enforce_fingerprint"`
+	Issuer                     string        `json:"issuer"`
+	Audience                   string        `json:"audience"`
+	Leeway                     time.Duration `json:"leeway"`
+	AccessTokenTTL             time.Duration `json:"access_token_ttl"`
+	RefreshTokenTTL            time.Duration `json:"refresh_token_ttl"`
+	SigningSecret              string        `json:"signing_secret"`
+	PreviousSigningSecrets     []string      `json:"previous_signing_secrets"`
+	FingerprintSecret          string        `json:"fingerprint_secret"`
+	PreviousFingerprintSecrets []string      `json:"previous_fingerprint_secrets"`
+	EnforceFingerprint         bool          `json:"enforce_fingerprint"`
 }
 
 func (j *JWT) validate() error {
@@ -352,31 +355,63 @@ func (j *JWT) validate() error {
 	if j.AccessTokenTTL <= 0 {
 		return fmt.Errorf("jwt.access_token_ttl must be greater than 0, got %s", j.AccessTokenTTL)
 	}
+	if j.RefreshTokenTTL <= 0 {
+		return fmt.Errorf("jwt.refresh_token_ttl must be greater than 0, got %s", j.RefreshTokenTTL)
+	}
+	if j.RefreshTokenTTL <= j.AccessTokenTTL {
+		return fmt.Errorf(
+			"jwt.refresh_token_ttl (%s) must be greater than jwt.access_token_ttl (%s)",
+			j.RefreshTokenTTL,
+			j.AccessTokenTTL,
+		)
+	}
 
-	if j.FingerprintSecret != "" {
+	if strings.TrimSpace(j.SigningSecret) == "" {
+		return errors.New("jwt.signing_secret cannot be empty")
+	}
+	if err := validateJWTMACSecretValue(j.SigningSecret); err != nil {
+		return fmt.Errorf("jwt.signing_secret %w", err)
+	}
+	if err := validateKeySlice("jwt.previous_signing_secrets", j.PreviousSigningSecrets, validateJWTMACSecretValue); err != nil {
+		return err
+	}
+
+	if strings.TrimSpace(j.FingerprintSecret) != "" {
 		if err := validateJWTMACSecretValue(j.FingerprintSecret); err != nil {
 			return fmt.Errorf("jwt.fingerprint_secret %w", err)
 		}
 	}
-	if err := validateKeySlice("jwt.previous_secrets", j.PreviousSecrets, validateJWTMACSecretValue); err != nil {
+	if err := validateKeySlice("jwt.previous_fingerprint_secrets", j.PreviousFingerprintSecrets, validateJWTMACSecretValue); err != nil {
 		return err
 	}
-	if j.EnforceFingerprint && j.FingerprintSecret == "" {
+	if j.EnforceFingerprint && strings.TrimSpace(j.FingerprintSecret) == "" {
 		return errors.New("jwt.fingerprint_secret cannot be empty when jwt.enforce_fingerprint is true")
 	}
 
 	return nil
 }
 
+func (j *JWT) AllSigningSecrets() []string {
+	if j == nil {
+		return nil
+	}
+	secrets := make([]string, 0, 1+len(j.PreviousSigningSecrets))
+	if j.SigningSecret != "" {
+		secrets = append(secrets, j.SigningSecret)
+	}
+	secrets = append(secrets, j.PreviousSigningSecrets...)
+	return secrets
+}
+
 func (j *JWT) AllFingerprintSecrets() []string {
 	if j == nil {
 		return nil
 	}
-	secrets := make([]string, 0, 1+len(j.PreviousSecrets))
+	secrets := make([]string, 0, 1+len(j.PreviousFingerprintSecrets))
 	if j.FingerprintSecret != "" {
 		secrets = append(secrets, j.FingerprintSecret)
 	}
-	secrets = append(secrets, j.PreviousSecrets...)
+	secrets = append(secrets, j.PreviousFingerprintSecrets...)
 	return secrets
 }
 

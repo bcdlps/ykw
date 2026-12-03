@@ -52,8 +52,8 @@ sql:
           # keypair
           - column: keypair.kid
             go_type:
-              import: github.com/google/uuid
-              type: UUID
+              type: "[]byte"
+              pointer: false
           - column: keypair.algorithm
             go_type:
               import: bcdlps/ykw/internal/enum
@@ -78,8 +78,8 @@ sql:
               type: Realm
           - column: session.identity
             go_type:
-              import: github.com/google/uuid
-              type: UUID
+              type: "[]byte"
+              pointer: false
           - column: session.auth_method
             go_type:
               import: bcdlps/ykw/internal/enum
@@ -104,8 +104,8 @@ sql:
               type: Realm
           - column: refresh_token.jti
             go_type:
-              import: github.com/google/uuid
-              type: UUID
+              type: "[]byte"
+              pointer: false
           - column: refresh_token.used_at
             go_type:
               import: time

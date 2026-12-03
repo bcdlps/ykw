@@ -10,8 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 type SessionRepository struct {
@@ -31,8 +29,16 @@ func NewSessionRepository(txManager *db.TxManager) (*SessionRepository, error) {
 
 var _ service.SessionRepository = (*SessionRepository)(nil)
 
-func (r *SessionRepository) Create(ctx context.Context, params service.CreateSessionParams) error {
-	err := r.queries.SessionCreate(ctx, sqlc.SessionCreateParams{
+func (r *SessionRepository) Tx(
+	ctx context.Context,
+	opts *sql.TxOptions,
+	fn func(ctx context.Context, q *sqlc.Queries) error,
+) error {
+	return r.txManager.WithinTransaction(ctx, opts, fn)
+}
+
+func (r *SessionRepository) Create(ctx context.Context, params service.CreateSessionParams) (int64, error) {
+	id, err := r.queries.SessionCreate(ctx, sqlc.SessionCreateParams{
 		Realm:        params.Realm,
 		AppID:        params.AppID,
 		UserID:       params.UserID,
@@ -46,9 +52,10 @@ func (r *SessionRepository) Create(ctx context.Context, params service.CreateSes
 		UpdatedAt:    params.Now,
 	})
 	if err != nil {
-		return fmt.Errorf("session create: %w", err)
+		return 0, fmt.Errorf("session create: %w", err)
 	}
-	return nil
+
+	return id, nil
 }
 
 func (r *SessionRepository) Get(ctx context.Context, id int64) (service.Session, error) {
@@ -62,7 +69,7 @@ func (r *SessionRepository) Get(ctx context.Context, id int64) (service.Session,
 	return mapSessionRow(row), nil
 }
 
-func (r *SessionRepository) GetByIdentity(ctx context.Context, identity uuid.UUID) (service.Session, error) {
+func (r *SessionRepository) GetByIdentity(ctx context.Context, identity []byte) (service.Session, error) {
 	row, err := r.queries.SessionGetByIdentity(ctx, identity)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -140,7 +147,7 @@ func (r *SessionRepository) RevokeByID(ctx context.Context, id int64, now time.T
 	return nil
 }
 
-func (r *SessionRepository) RevokeByIdentity(ctx context.Context, identity uuid.UUID, now time.Time) error {
+func (r *SessionRepository) RevokeByIdentity(ctx context.Context, identity []byte, now time.Time) error {
 	err := r.queries.SessionRevokeByIdentity(ctx, sqlc.SessionRevokeByIdentityParams{
 		Identity:  identity,
 		RevokedAt: &now,

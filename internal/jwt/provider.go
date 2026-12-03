@@ -12,21 +12,21 @@ import (
 var ErrKeyNotFound = errors.New("key not found")
 
 type KeyProvider interface {
-	SigningKey(ctx context.Context, appID int) (kid uuid.UUID, priv crypto.Signer, err error)
+	SigningKey(ctx context.Context, appID int64) (kid uuid.UUID, priv crypto.Signer, err error)
 	VerifyKey(ctx context.Context, kid uuid.UUID) (pub crypto.PublicKey, err error)
 }
 
 type MemoryKeyProvider struct {
-	appID int
+	appID int64
 	kid   uuid.UUID
 	priv  crypto.Signer
 }
 
-func NewMemoryKeyProvider(appID int, kid uuid.UUID, priv crypto.Signer) *MemoryKeyProvider {
+func NewMemoryKeyProvider(appID int64, kid uuid.UUID, priv crypto.Signer) *MemoryKeyProvider {
 	return &MemoryKeyProvider{appID: appID, kid: kid, priv: priv}
 }
 
-func (p *MemoryKeyProvider) SigningKey(_ context.Context, appID int) (uuid.UUID, crypto.Signer, error) {
+func (p *MemoryKeyProvider) SigningKey(_ context.Context, appID int64) (uuid.UUID, crypto.Signer, error) {
 	if appID != p.appID {
 		return uuid.Nil, nil, fmt.Errorf("%w: signing key for app_id %d", ErrKeyNotFound, appID)
 	}

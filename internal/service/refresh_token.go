@@ -1,12 +1,12 @@
 package service
 
 import (
+	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
 	"context"
+	"database/sql"
 	"errors"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 var (
@@ -21,7 +21,7 @@ type RefreshToken struct {
 	AppID     int64
 	UserID    int64
 	SessionID int64
-	JTI       uuid.UUID
+	JTI       []byte
 	Identity  [32]byte
 	ExpiresAt time.Time
 	UsedAt    *time.Time
@@ -34,17 +34,18 @@ type CreateRefreshTokenParams struct {
 	AppID     int64
 	UserID    int64
 	SessionID int64
-	JTI       uuid.UUID
+	JTI       []byte
 	Identity  [32]byte
 	ExpiresAt time.Time
 	Now       time.Time
 }
 
 type RefreshTokenRepository interface {
+	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
 	Create(ctx context.Context, params CreateRefreshTokenParams) error
 	Get(ctx context.Context, id int64) (RefreshToken, error)
 	GetByIdentity(ctx context.Context, identity [32]byte) (RefreshToken, error)
-	GetByJTI(ctx context.Context, jti uuid.UUID) (RefreshToken, error)
+	GetByJTI(ctx context.Context, jti []byte) (RefreshToken, error)
 	MarkUsed(ctx context.Context, id int64, usedAt, now time.Time) (int64, error)
 	RevokeByID(ctx context.Context, id int64, now time.Time) error
 	RevokeBySession(ctx context.Context, sessionID int64, now time.Time) error

@@ -1,13 +1,11 @@
 package jwt
 
 import (
-	"bcdlps/ykw/pkg/hashutil"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rsa"
 	"errors"
 	"fmt"
-	"net"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,7 +66,7 @@ func New(keys KeyProvider, opts ...Option) *Manager {
 	return m
 }
 
-func (m *Manager) SignAccessToken(ctx context.Context, userUUID, sessionID uuid.UUID, appID int, ttl time.Duration, ip, userAgent string) (string, error) {
+func (m *Manager) SignAccessToken(ctx context.Context, userUUID []byte, sessionID uuid.UUID, appID int64, ttl time.Duration, ip, userAgent string) (string, error) {
 	effectiveTTL := ttl
 	if effectiveTTL <= 0 {
 		effectiveTTL = m.accessTokenTTL
@@ -79,9 +77,14 @@ func (m *Manager) SignAccessToken(ctx context.Context, userUUID, sessionID uuid.
 	return m.sign(ctx, userUUID, sessionID, appID, effectiveTTL, ip, userAgent)
 }
 
-func (m *Manager) sign(ctx context.Context, userUUID, sessionID uuid.UUID, appID int, ttl time.Duration, ip, userAgent string) (string, error) {
+func (m *Manager) sign(ctx context.Context, userUUID []byte, sessionID uuid.UUID, appID int64, ttl time.Duration, ip, userAgent string) (string, error) {
 	if m.keys == nil {
 		return "", fmt.Errorf("key provider is not configured")
+	}
+
+	uid, err := uuid.FromBytes(userUUID)
+	if err != nil {
+		return "", fmt.Errorf("invalid user uuid: %w", err)
 	}
 
 	kid, priv, err := m.keys.SigningKey(ctx, appID)
@@ -89,7 +92,7 @@ func (m *Manager) sign(ctx context.Context, userUUID, sessionID uuid.UUID, appID
 		return "", fmt.Errorf("failed to get signing key: %w", err)
 	}
 
-	fp := m.buildFingerprint(ip, userAgent)
+	fp := buildFingerprint(ip, userAgent, m.fingerprintSecret)
 
 	var alg jwa.SignatureAlgorithm
 	switch priv.(type) {
@@ -109,14 +112,14 @@ func (m *Manager) sign(ctx context.Context, userUUID, sessionID uuid.UUID, appID
 		return "", fmt.Errorf("failed to set key id on JWK: %w", err)
 	}
 
+	uidStr := uid.String()
 	now := time.Now().UTC()
 	builder := jwtlib.NewBuilder().
 		JwtID(uuid.NewString()).
-		Subject(userUUID.String()).
+		Subject(uidStr).
 		IssuedAt(now).
 		Expiration(now.Add(ttl)).
 		Claim("app_id", appID).
-		Claim("uid", userUUID.String()).
 		Claim("sid", sessionID.String()).
 		Claim("fp", fp)
 
@@ -195,48 +198,11 @@ func (m *Manager) Parse(ctx context.Context, tokenString string, currentIP, curr
 	}
 
 	if m.fingerprintSecret != "" {
-		expectedFP := m.buildFingerprint(currentIP, currentUserAgent)
-		if m.enforceFingerprint {
-			if claims.Fingerprint == "" || claims.Fingerprint != expectedFP {
-				return nil, fmt.Errorf("%w: expected %s, got %s", ErrFingerprintMismatch, expectedFP, claims.Fingerprint)
-			}
-		} else if claims.Fingerprint != "" && claims.Fingerprint != expectedFP {
-			return nil, fmt.Errorf("%w: expected %s, got %s", ErrFingerprintMismatch, expectedFP, claims.Fingerprint)
+		expectedFP := buildFingerprint(currentIP, currentUserAgent, m.fingerprintSecret)
+		if err := validateFingerprint(claims.Fingerprint, expectedFP, m.enforceFingerprint); err != nil {
+			return nil, err
 		}
 	}
 
 	return claims, nil
-}
-
-func (m *Manager) buildFingerprint(ip, userAgent string) string {
-	maskedIP := maskIPv4(ip)
-	raw := maskedIP + "|" + userAgent
-
-	if m.fingerprintSecret != "" {
-		hexStr, err := hashutil.MAC256Hex([]byte(raw), []byte(m.fingerprintSecret))
-		if err == nil && len(hexStr) >= 16 {
-			return hexStr[:16]
-		}
-	}
-
-	sum := hashutil.Sum256Hex([]byte(raw))
-	if len(sum) >= 16 {
-		return sum[:16]
-	}
-	return sum
-}
-
-func maskIPv4(ip string) string {
-	if host, _, err := net.SplitHostPort(ip); err == nil {
-		ip = host
-	}
-
-	parsed := net.ParseIP(ip)
-	if parsed == nil {
-		return ip
-	}
-	if v4 := parsed.To4(); v4 != nil {
-		return fmt.Sprintf("%d.%d.%d.0", v4[0], v4[1], v4[2])
-	}
-	return parsed.String()
 }
