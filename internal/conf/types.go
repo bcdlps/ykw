@@ -634,3 +634,83 @@ func (d *Database) DSN(multiStatements bool) (string, error) {
 		return "", fmt.Errorf("unsupported database.type %q", d.Type)
 	}
 }
+
+type Redis struct {
+	Addr            string        `json:"addr"`
+	Password        string        `json:"password"`
+	DB              int           `json:"db"`
+	Prefix          string        `json:"prefix"`
+	PoolSize        int           `json:"pool_size"`
+	MinIdleConns    int           `json:"min_idle_conns"`
+	MaxIdleConns    int           `json:"max_idle_conns"`
+	MaxRetries      int           `json:"max_retries"`
+	DialTimeout     time.Duration `json:"dial_timeout"`
+	ReadTimeout     time.Duration `json:"read_timeout"`
+	WriteTimeout    time.Duration `json:"write_timeout"`
+	PoolTimeout     time.Duration `json:"pool_timeout"`
+	ConnMaxIdleTime time.Duration `json:"conn_max_idle_time"`
+	ConnMaxLifetime time.Duration `json:"conn_max_lifetime"`
+}
+
+func (r *Redis) validate() error {
+	if r == nil {
+		return errors.New("redis config is nil")
+	}
+
+	addr := strings.TrimSpace(r.Addr)
+	if addr == "" {
+		return errors.New("redis.addr cannot be empty")
+	}
+
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid redis.addr %q: %w", r.Addr, err)
+	}
+	if strings.TrimSpace(host) == "" || strings.ContainsAny(host, " \t\r\n/\\") {
+		return fmt.Errorf("invalid redis.addr host %q", host)
+	}
+
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid redis.port %q: must be between 1 and 65535", portStr)
+	}
+
+	if r.DB < 0 {
+		return fmt.Errorf("redis.db must be non-negative, got %d", r.DB)
+	}
+	if strings.ContainsAny(r.Prefix, " \t\r\n") {
+		return fmt.Errorf("redis.prefix contains invalid whitespace: %q", r.Prefix)
+	}
+	if r.PoolSize < 1 {
+		return fmt.Errorf("redis.pool_size must be greater than 0, got %d", r.PoolSize)
+	}
+	if r.MinIdleConns < 0 || r.MinIdleConns > r.PoolSize {
+		return fmt.Errorf("redis.min_idle_conns must be between 0 and %d, got %d", r.PoolSize, r.MinIdleConns)
+	}
+	if r.MaxIdleConns < 0 {
+		return fmt.Errorf("redis.max_idle_conns must be non-negative, got %d", r.MaxIdleConns)
+	}
+	if r.MaxRetries < 0 {
+		return fmt.Errorf("redis.max_retries must be non-negative, got %d", r.MaxRetries)
+	}
+	if r.DialTimeout <= 0 {
+		return fmt.Errorf("redis.dial_timeout must be greater than 0, got %s", r.DialTimeout)
+	}
+	if r.ReadTimeout <= 0 {
+		return fmt.Errorf("redis.read_timeout must be greater than 0, got %s", r.ReadTimeout)
+	}
+	if r.WriteTimeout <= 0 {
+		return fmt.Errorf("redis.write_timeout must be greater than 0, got %s", r.WriteTimeout)
+	}
+	if r.PoolTimeout < 0 {
+		return fmt.Errorf("redis.pool_timeout must be non-negative, got %s", r.PoolTimeout)
+	}
+	if r.ConnMaxIdleTime < 0 {
+		return fmt.Errorf("redis.conn_max_idle_time must be non-negative, got %s", r.ConnMaxIdleTime)
+	}
+	if r.ConnMaxLifetime < 0 {
+		return fmt.Errorf("redis.conn_max_lifetime must be non-negative, got %s", r.ConnMaxLifetime)
+	}
+
+	return nil
+}

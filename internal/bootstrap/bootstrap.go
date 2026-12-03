@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bcdlps/ykw/internal/cache/redis"
 	"bcdlps/ykw/internal/conf"
 	"bcdlps/ykw/internal/db"
 	"bcdlps/ykw/internal/glog"
@@ -64,6 +65,12 @@ func Setup() {
 	}
 	dbConn = conn
 
+	if err := redis.Init(cfg.Redis); err != nil {
+		slog.Error("init redis failed", "err", err)
+		failSetup()
+		log.Fatalf("init redis failed: %v", err)
+	}
+
 	if err := db.RunMigrationsFS(initCtx, cfg.Database, sqlassets.MySQLMigrationsFS, "migrations/mysql"); err != nil {
 		slog.Error("run mysql migrations failed", "err", err)
 		failSetup()
@@ -122,9 +129,16 @@ func failSetup() {
 }
 
 func cleanupSetup() {
+	closeRedis()
 	closeDB()
 	syncLogWriter()
 	closeLogWriter()
+}
+
+func closeRedis() {
+	if err := redis.Close(); err != nil {
+		slog.Error("close redis connection failed", "err", err)
+	}
 }
 
 func closeDB() {

@@ -88,6 +88,22 @@ func defaultConfig() *Config {
 			ReadTimeout:     10 * time.Second,
 			WriteTimeout:    10 * time.Second,
 		},
+		Redis: Redis{
+			Addr:            "127.0.0.1:6379",
+			Password:        "",
+			DB:              0,
+			Prefix:          "ykw",
+			PoolSize:        25,
+			MinIdleConns:    5,
+			MaxIdleConns:    25,
+			MaxRetries:      2,
+			DialTimeout:     5 * time.Second,
+			ReadTimeout:     10 * time.Second,
+			WriteTimeout:    10 * time.Second,
+			PoolTimeout:     5 * time.Second,
+			ConnMaxIdleTime: 1 * time.Minute,
+			ConnMaxLifetime: 3 * time.Minute,
+		},
 	}
 }
 

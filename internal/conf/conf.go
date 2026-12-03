@@ -30,6 +30,7 @@ type Config struct {
 	GLog     GLog     `json:"glog"`
 	Password Password `json:"password"`
 	Database Database `json:"database"`
+	Redis    Redis    `json:"redis"`
 }
 
 func (c *Config) validate() error {
@@ -61,6 +62,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.Database.validate(); err != nil {
+		return err
+	}
+	if err := c.Redis.validate(); err != nil {
 		return err
 	}
 	return nil
