@@ -114,14 +114,9 @@ func (m *Manager) sign(ctx context.Context, userUUID []byte, sessionID uuid.UUID
 		Expiration(now.Add(ttl)).
 		Claim("app_id", appID).
 		Claim("sid", sessionID.String()).
-		Claim("fp", fp)
-
-	if m.issuer != "" {
-		builder.Issuer(m.issuer)
-	}
-	if m.audience != "" {
-		builder.Audience([]string{m.audience})
-	}
+		Claim("fp", fp).
+		Issuer(m.issuer).
+		Audience([]string{m.audience})
 
 	token, err := builder.Build()
 	if err != nil {
@@ -168,16 +163,9 @@ func (m *Manager) Parse(ctx context.Context, tokenString string, currentIP, curr
 		jwtlib.WithVerify(true),
 		jwtlib.WithKey(alg, pub),
 		jwtlib.WithValidate(true),
-	}
-
-	if m.leeway > 0 {
-		parseOpts = append(parseOpts, jwtlib.WithAcceptableSkew(m.leeway))
-	}
-	if m.issuer != "" {
-		parseOpts = append(parseOpts, jwtlib.WithIssuer(m.issuer))
-	}
-	if m.audience != "" {
-		parseOpts = append(parseOpts, jwtlib.WithAudience(m.audience))
+		jwtlib.WithAcceptableSkew(m.leeway),
+		jwtlib.WithIssuer(m.issuer),
+		jwtlib.WithAudience(m.audience),
 	}
 
 	token, err := jwtlib.Parse([]byte(tokenString), parseOpts...)

@@ -46,7 +46,7 @@ func Init(cfg conf.Cookie) error {
 	return initErr
 }
 
-func Default() *CookieUtil {
+func Cookie() *CookieUtil {
 	if defaultCookieUtil == nil {
 		panic("cookieutil not initialized")
 	}

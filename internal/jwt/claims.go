@@ -12,9 +12,8 @@ type Claims struct {
 	jwtlib.Token
 
 	JWTID       string
-	Subject     string
+	Subject     uuid.UUID
 	AppID       int64
-	UserUUID    []byte
 	SessionID   uuid.UUID
 	Fingerprint string
 }
@@ -42,8 +41,8 @@ func ParseClaims(token jwtlib.Token) (*Claims, error) {
 
 	jti, _ := token.JwtID()
 
-	sub, _ := token.Subject()
-	uid, err := uuid.Parse(sub)
+	subStr, _ := token.Subject()
+	sub, err := uuid.Parse(subStr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid subject claim format: %w", err)
 	}
@@ -69,7 +68,6 @@ func ParseClaims(token jwtlib.Token) (*Claims, error) {
 		JWTID:       jti,
 		Subject:     sub,
 		AppID:       appID,
-		UserUUID:    uid[:],
 		SessionID:   sid,
 		Fingerprint: fp,
 	}, nil

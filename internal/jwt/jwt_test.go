@@ -1,7 +1,6 @@
 package jwt
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -119,13 +118,10 @@ func TestSignAndParseAccessToken(t *testing.T) {
 	if claims.AppID != appID {
 		t.Fatalf("expected appID %d, got %d", appID, claims.AppID)
 	}
-	if !bytes.Equal(claims.UserUUID, userUUID[:]) {
-		t.Fatalf("expected UserUUID %x, got %x", userUUID[:], claims.UserUUID)
-	}
 	if claims.SessionID != sessionID {
 		t.Fatalf("expected SessionID %s, got %s", sessionID, claims.SessionID)
 	}
-	if claims.Subject != userUUID.String() {
+	if claims.Subject != userUUID {
 		t.Fatalf("expected Subject %s, got %s", userUUID.String(), claims.Subject)
 	}
 	if claims.JWTID == "" {
@@ -167,7 +163,7 @@ func TestSignWithECDSAKey(t *testing.T) {
 	if claims.AppID != appID {
 		t.Fatalf("expected appID %d, got %d", appID, claims.AppID)
 	}
-	if claims.Subject != userUUID.String() {
+	if claims.Subject != userUUID {
 		t.Fatalf("expected Subject %s, got %s", userUUID.String(), claims.Subject)
 	}
 }
@@ -191,11 +187,8 @@ func TestHMACSignAndParseWithRotation(t *testing.T) {
 	if claims.AppID != appID {
 		t.Fatalf("expected appID %d, got %d", appID, claims.AppID)
 	}
-	if claims.Subject != userUUID.String() {
+	if claims.Subject != userUUID {
 		t.Fatalf("expected Subject %s, got %s", userUUID.String(), claims.Subject)
-	}
-	if !bytes.Equal(claims.UserUUID, userUUID[:]) {
-		t.Fatalf("expected UserUUID %x, got %x", userUUID[:], claims.UserUUID)
 	}
 	if claims.SessionID != sessionID {
 		t.Fatalf("expected SessionID %s, got %s", sessionID, claims.SessionID)

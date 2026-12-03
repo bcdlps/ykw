@@ -120,14 +120,9 @@ func (m *HMACManager) SignAccessToken(
 		Expiration(now.Add(m.accessTokenTTL)).
 		Claim("app_id", appID).
 		Claim("sid", sessionID.String()).
-		Claim("fp", fp)
-
-	if m.issuer != "" {
-		builder.Issuer(m.issuer)
-	}
-	if m.audience != "" {
-		builder.Audience([]string{m.audience})
-	}
+		Claim("fp", fp).
+		Issuer(m.issuer).
+		Audience([]string{m.audience})
 
 	token, err := builder.Build()
 	if err != nil {
@@ -154,15 +149,9 @@ func (m *HMACManager) Parse(
 	baseOpts := []jwtlib.ParseOption{
 		jwtlib.WithVerify(true),
 		jwtlib.WithValidate(true),
-	}
-	if m.leeway > 0 {
-		baseOpts = append(baseOpts, jwtlib.WithAcceptableSkew(m.leeway))
-	}
-	if m.issuer != "" {
-		baseOpts = append(baseOpts, jwtlib.WithIssuer(m.issuer))
-	}
-	if m.audience != "" {
-		baseOpts = append(baseOpts, jwtlib.WithAudience(m.audience))
+		jwtlib.WithAcceptableSkew(m.leeway),
+		jwtlib.WithIssuer(m.issuer),
+		jwtlib.WithAudience(m.audience),
 	}
 
 	var (

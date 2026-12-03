@@ -51,7 +51,15 @@ func JSON(w http.ResponseWriter, status int, payload any) {
 	}
 }
 
-func OK(w http.ResponseWriter, data any) {
+func OK(w http.ResponseWriter) {
+	JSON(w, http.StatusOK, Envelope{
+		Status:  true,
+		Code:    code.CodeOK,
+		Message: "ok",
+	})
+}
+
+func OKData(w http.ResponseWriter, data any) {
 	JSON(w, http.StatusOK, Envelope{
 		Status:  true,
 		Code:    code.CodeOK,
@@ -69,6 +77,19 @@ func OKMsg(w http.ResponseWriter, message string) {
 		Status:  true,
 		Code:    code.CodeOK,
 		Message: message,
+	})
+}
+
+func OKMsgData(w http.ResponseWriter, message string, data any) {
+	if strings.TrimSpace(message) == "" {
+		message = "ok"
+	}
+
+	JSON(w, http.StatusOK, Envelope{
+		Status:  true,
+		Code:    code.CodeOK,
+		Message: message,
+		Data:    data,
 	})
 }
 

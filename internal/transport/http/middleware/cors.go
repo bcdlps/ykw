@@ -9,10 +9,6 @@ import (
 )
 
 func CORS(cfg conf.CORS) (func(http.Handler) http.Handler, error) {
-	if len(cfg.AllowedOrigins) == 0 {
-		return nil, errors.New("cors allowed origins cannot be empty")
-	}
-
 	allowAllOrigins := false
 	exactOrigins := make(map[string]struct{}, len(cfg.AllowedOrigins))
 	for _, o := range cfg.AllowedOrigins {

@@ -177,5 +177,5 @@ func TestDefaultPanicsWhenUninitialized(t *testing.T) {
 		}
 	}()
 
-	_ = Default()
+	_ = Cookie()
 }

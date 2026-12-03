@@ -5,13 +5,13 @@ import (
 	"net/http"
 )
 
-type RequestMeta struct {
+type requestMeta struct {
 	IP        string `json:"-"`
 	UserAgent string `json:"-"`
 }
 
-func GetRequestMeta(r *http.Request) RequestMeta {
-	return RequestMeta{
+func getRequestMeta(r *http.Request) requestMeta {
+	return requestMeta{
 		IP:        util.ClientIP(r),
 		UserAgent: util.UserAgent(r),
 	}

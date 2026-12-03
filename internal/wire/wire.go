@@ -24,6 +24,8 @@ type App struct {
 	Keypair      *handler.KeypairHandler
 	Session      *handler.SessionHandler
 	RefreshToken *handler.RefreshTokenHandler
+
+	HMACManager *jwt.HMACManager
 }
 
 func provideAsymmetricJWTManager(keyProvider jwt.KeyProvider) *jwt.Manager {

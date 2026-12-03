@@ -20,7 +20,7 @@ func (h *HealthHandler) Welcome(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HealthHandler) Healthz(w http.ResponseWriter, r *http.Request) {
-	response.OK(w, healthData{
+	response.OKData(w, healthData{
 		Status: "ok",
 	})
 }
