@@ -11,8 +11,10 @@ import (
 	sqlassets "bcdlps/ykw/sql"
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 )
@@ -49,9 +51,7 @@ func Setup() {
 	password.Init()
 
 	if err := cookieutil.Init(cfg.Cookie); err != nil {
-		slog.Error("init cookie util failed", "err", err)
-		failSetup()
-		log.Fatalf("init cookie util failed: %v", err)
+		fatalSetup("init cookie util failed", err)
 	}
 
 	initCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -59,47 +59,44 @@ func Setup() {
 
 	conn, err := db.InitDB(initCtx, cfg.Database)
 	if err != nil {
-		slog.Error("init mysql failed", "err", err)
-		failSetup()
-		log.Fatalf("init mysql failed: %v", err)
+		fatalSetup("init mysql failed", err)
 	}
 	dbConn = conn
 
 	if err := redis.Init(cfg.Redis); err != nil {
-		slog.Error("init redis failed", "err", err)
-		failSetup()
-		log.Fatalf("init redis failed: %v", err)
+		fatalSetup("init redis failed", err)
 	}
 
 	if err := db.RunMigrationsFS(initCtx, cfg.Database, sqlassets.MySQLMigrationsFS, "migrations/mysql"); err != nil {
-		slog.Error("run mysql migrations failed", "err", err)
-		failSetup()
-		log.Fatalf("run mysql migrations failed: %v", err)
+		fatalSetup("run mysql migrations failed", err)
 	}
 
 	tm, err := db.NewTxManager(dbConn)
 	if err != nil {
-		slog.Error("init tx manager failed", "err", err)
-		failSetup()
-		log.Fatalf("init tx manager failed: %v", err)
+		fatalSetup("init tx manager failed", err)
 	}
 	txManager = tm
 
 	srv, err := http.New(dbConn, txManager)
 	if err != nil {
-		slog.Error("init http server failed", "err", err)
-		failSetup()
-		log.Fatalf("init http server failed: %v", err)
+		fatalSetup("init http server failed", err)
 	}
 	httpServer = srv
 
 	go func() {
 		if err := httpServer.Start(); err != nil {
-			slog.Error("http server stopped with error", "err", err)
-			failSetup()
-			log.Fatalf("http server stopped with error: %v", err)
+			fatalSetup("http server stopped with error", err)
 		}
 	}()
+}
+
+func fatalSetup(msg string, err error) {
+	slog.Error(msg, "err", err)
+	failSetup()
+	if !conf.Debug {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", msg, err)
+	}
+	log.Fatalf("%s: %v", msg, err)
 }
 
 func Release() {
