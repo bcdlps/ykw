@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
+	mysqldriver "github.com/go-sql-driver/mysql"
 )
 
 type UserRepository struct {
@@ -42,6 +42,10 @@ func (r *UserRepository) Create(ctx context.Context, params service.CreateUserPa
 		UpdatedAt:    params.Now,
 	})
 	if err != nil {
+		var mysqlErr *mysqldriver.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return fmt.Errorf("user create conflict: %w", service.ErrUserAlreadyExists)
+		}
 		return fmt.Errorf("user create: %w", err)
 	}
 	return nil
@@ -80,7 +84,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (service.
 	return mapUserRow(row.ID, row.Uuid, row.Username, row.Email, row.PasswordHash, row.Status, row.IsAdmin, row.LastLoginAt, row.CreatedAt, row.UpdatedAt), nil
 }
 
-func (r *UserRepository) GetByUUID(ctx context.Context, id uuid.UUID) (service.User, error) {
+func (r *UserRepository) GetByUUID(ctx context.Context, id []byte) (service.User, error) {
 	row, err := r.queries.UserGetByUUID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -228,7 +232,7 @@ func revokeAllByUserWithQueries(ctx context.Context, q *sqlc.Queries, userID int
 
 func mapUserRow(
 	id int64,
-	uid uuid.UUID,
+	uid []byte,
 	username, email string,
 	passwordHash []byte,
 	status, isAdmin bool,

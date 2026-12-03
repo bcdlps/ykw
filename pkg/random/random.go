@@ -11,6 +11,8 @@ import (
 const (
 	AlphanumericCharset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	UnambiguousCharset  = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	EasyInputCharset    = "abcdefghijkmnpqrstuvwxyABCDEFGHJKLMNPQRSTUVWXY3456789"
+	EasyLowerCharset    = "abcdefghijkmnpqrstuvwxy3456789"
 	NumericCharset      = "0123456789"
 	SpecialCharset      = "!@#$%^&*-_+=?"
 
@@ -36,6 +38,14 @@ func Alphanumeric(length int) (string, error) {
 
 func Unambiguous(length int) (string, error) {
 	return FromCharset(length, UnambiguousCharset)
+}
+
+func EasyInput(length int) (string, error) {
+	return FromCharset(length, EasyInputCharset)
+}
+
+func EasyLower(length int) (string, error) {
+	return FromCharset(length, EasyLowerCharset)
 }
 
 func Numeric(length int) (string, error) {
@@ -143,6 +153,14 @@ func MustAlphanumeric(length int) string {
 
 func MustUnambiguous(length int) string {
 	return Must(Unambiguous, length)
+}
+
+func MustEasyInput(length int) string {
+	return Must(EasyInput, length)
+}
+
+func MustEasyLower(length int) string {
+	return Must(EasyLower, length)
 }
 
 func MustNumeric(length int) string {

@@ -14,8 +14,8 @@ sql:
           # user
           - column: user.uuid
             go_type:
-              import: github.com/google/uuid
-              type: UUID
+              type: "[]byte"
+              pointer: false
           - column: user.status
             go_type: bool
           - column: user.is_admin

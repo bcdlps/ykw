@@ -4,20 +4,19 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 var (
-	ErrUserNotFound  = errors.New("user not found")
-	ErrUserDuplicate = errors.New("user already exists")
-	ErrUserDisabled  = errors.New("user disabled")
-	ErrInvalidCreds  = errors.New("invalid credentials")
+	ErrUserNotFound      = errors.New("user not found")
+	ErrUserDuplicate     = errors.New("user already exists")
+	ErrUserDisabled      = errors.New("user disabled")
+	ErrInvalidCreds      = errors.New("invalid credentials")
+	ErrUserAlreadyExists = errors.New("user already exists")
 )
 
 type User struct {
 	ID           int64
-	UUID         uuid.UUID
+	UUID         []byte
 	Username     string
 	Email        string
 	PasswordHash []byte
@@ -30,7 +29,7 @@ type User struct {
 }
 
 type CreateUserParams struct {
-	UUID         uuid.UUID
+	UUID         []byte
 	Username     string
 	Email        string
 	PasswordHash []byte
@@ -44,7 +43,7 @@ type UserRepository interface {
 	Get(ctx context.Context, id int64) (User, error)
 	GetByName(ctx context.Context, username string) (User, error)
 	GetByEmail(ctx context.Context, email string) (User, error)
-	GetByUUID(ctx context.Context, id uuid.UUID) (User, error)
+	GetByUUID(ctx context.Context, id []byte) (User, error)
 	CheckDuplicate(ctx context.Context, username, email string, excludeID int64) (bool, error)
 	List(ctx context.Context, limit, offset int32) ([]User, error)
 	Count(ctx context.Context) (int64, error)

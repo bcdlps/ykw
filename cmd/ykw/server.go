@@ -22,10 +22,6 @@ func runServerForeground() {
 		log.SetFlags(log.LstdFlags)
 	}
 
-	if err := runInit(); err != nil {
-		log.Printf("init failed: %v", err)
-	}
-
 	if err := daemon.WritePIDFile(os.Getpid()); err != nil {
 		log.Printf("write pid file failed: %v", err)
 	} else {

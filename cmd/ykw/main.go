@@ -14,14 +14,16 @@ import (
 )
 
 type cliOptions struct {
-	init    bool
-	server  bool
-	start   bool
-	stop    bool
-	restart bool
-	status  bool
-	reload  bool
-	secret  string
+	init       bool
+	server     bool
+	start      bool
+	stop       bool
+	restart    bool
+	status     bool
+	reload     bool
+	secret     string
+	adminUser  string
+	adminEmail string
 }
 
 type modeCommand struct {
@@ -41,9 +43,7 @@ func main() {
 	}
 
 	if opts.secret != "" {
-		if err := runRotateSecret(opts.secret); err != nil {
-			log.Fatalf("secret failed: %v", err)
-		}
+		fmt.Println("work in progress")
 		return
 	}
 
@@ -70,9 +70,11 @@ func modeCommands(opts *cliOptions) []modeCommand {
 	return []modeCommand{
 		{
 			name:   "init",
-			usage:  "initialize admin user, key pair, and system info",
+			usage:  "initialize admin user and system info",
 			target: &opts.init,
-			run:    runInit,
+			run: func() error {
+				return runInit(opts.adminUser, opts.adminEmail)
+			},
 		},
 		{
 			name:   "server",
@@ -149,6 +151,9 @@ func parseArgs(args []string) (cliOptions, error) {
 	fs.StringVar(&opts.secret, "secret", "", "rotate secrets: cookie, jwt, hash, crypto, or all")
 	fs.BoolVar(&conf.Debug, "debug", false, "enable debug logs (server mode only)")
 
+	fs.StringVar(&opts.adminUser, "admin-user", "", "initial admin username (with -init)")
+	fs.StringVar(&opts.adminEmail, "admin-email", "", "initial admin email (with -init)")
+
 	if err := fs.Parse(args); err != nil {
 		return opts, err
 	}
@@ -172,6 +177,21 @@ func parseArgs(args []string) (cliOptions, error) {
 		return opts, errors.New("-debug only works with -server")
 	}
 
+	hasAdminFlag := opts.adminUser != "" || opts.adminEmail != ""
+	if hasAdminFlag && !opts.init {
+		return opts, errors.New("-admin-user/-admin-email only work with -init")
+	}
+	if opts.init {
+		opts.adminUser = strings.TrimSpace(opts.adminUser)
+		opts.adminEmail = strings.TrimSpace(opts.adminEmail)
+		if opts.adminUser == "" {
+			return opts, errors.New("-admin-user is required with -init")
+		}
+		if opts.adminEmail == "" || !strings.Contains(opts.adminEmail, "@") {
+			return opts, errors.New("valid -admin-email is required with -init")
+		}
+	}
+
 	return opts, nil
 }
 
@@ -182,7 +202,7 @@ func printUsage() {
 func printUsageTo(out io.Writer) {
 	_, _ = fmt.Fprintln(out, "Usage:")
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "  ykw -init\tinitialize admin user, key pair, and system info")
+	_, _ = fmt.Fprintln(w, "  ykw -init -admin-user <name> -admin-email <email>\tinitialize admin user and system info")
 	_, _ = fmt.Fprintln(w, "  ykw -server [-debug]\trun in foreground with interactive shell")
 	_, _ = fmt.Fprintln(w, "  ykw -start\tstart in background")
 	_, _ = fmt.Fprintln(w, "  ykw -stop\tstop background process")
