@@ -4,6 +4,7 @@ import (
 	"bcdlps/ykw/internal/db"
 	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
+	"bcdlps/ykw/internal/repository"
 	"bcdlps/ykw/internal/service"
 	"context"
 	"database/sql"
@@ -138,6 +139,42 @@ func (r *KeypairRepository) CountByAppStatus(
 		return 0, fmt.Errorf("keypair count by app status: %w", err)
 	}
 	return total, nil
+}
+
+func (r *KeypairRepository) List(ctx context.Context, page, perPage int32) ([]service.Keypair, int64, error) {
+	q := queriesWithContext(ctx, r.queries)
+
+	total, err := q.KeypairCount(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("keypair count: %w", err)
+	}
+
+	offset, limit := repository.Paginate(total, page, perPage)
+	rows, err := q.KeypairList(ctx, sqlc.KeypairListParams{
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("keypair list: %w", err)
+	}
+
+	items := make([]service.Keypair, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, service.Keypair{
+			ID:          row.ID,
+			AppID:       row.AppID,
+			KID:         row.Kid,
+			Algorithm:   row.Algorithm,
+			PublicKey:   row.PublicKey,
+			Status:      row.Status,
+			ActivatedAt: row.ActivatedAt,
+			RetiredAt:   row.RetiredAt,
+			CreatedAt:   row.CreatedAt,
+			UpdatedAt:   row.UpdatedAt,
+		})
+	}
+
+	return items, total, nil
 }
 
 func (r *KeypairRepository) ListByApp(ctx context.Context, appID int64) ([]service.Keypair, error) {

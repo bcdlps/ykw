@@ -162,7 +162,7 @@ func (s *AppService) Info(ctx context.Context, id int64) (*AppInfoResp, error) {
 	}, nil
 }
 
-type AppListItem struct {
+type AppListRespItem struct {
 	ID           int64          `json:"id"`
 	ClientID     string         `json:"client_id"`
 	Name         string         `json:"name"`
@@ -173,15 +173,15 @@ type AppListItem struct {
 	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
-func (s *AppService) List(ctx context.Context, page, perPage int32) ([]AppListItem, int64, error) {
+func (s *AppService) List(ctx context.Context, page, perPage int32) ([]AppListRespItem, int64, error) {
 	list, count, err := s.repo.List(ctx, page, perPage)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	items := make([]AppListItem, 0, len(list))
+	items := make([]AppListRespItem, 0, len(list))
 	for _, row := range list {
-		items = append(items, AppListItem{
+		items = append(items, AppListRespItem{
 			ID:           row.ID,
 			ClientID:     row.ClientID,
 			Name:         row.Name,

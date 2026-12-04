@@ -35,6 +35,11 @@ func New(app *wire.App) (http.Handler, error) {
 	mux.Handle("PUT /api/apps/{id}/secret", withAuth(app.App.UpdateSecret))
 	mux.Handle("DELETE /api/apps/{id}", withAuth(app.App.Delete))
 
+	// Keypair routes
+	mux.Handle("GET /api/keypairs", withAuth(app.Keypair.List))
+	mux.Handle("POST /api/keypairs", withAuth(app.Keypair.Create))
+	mux.Handle("PUT /api/keypairs/{id}/retire", withAuth(app.Keypair.Retire))
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = fmt.Fprintln(w, "not found")

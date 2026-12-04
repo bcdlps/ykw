@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS `keypair` (
     `kid` binary(16) NOT NULL,
     `algorithm` tinyint UNSIGNED NOT NULL,
     `public_key` text NOT NULL,
-    `private_key` varbinary(2048) NOT NULL,
+    `private_key` longblob NOT NULL,
     `status` tinyint UNSIGNED NOT NULL DEFAULT 1,
     `activated_at` datetime(3) NOT NULL,
     `retired_at` datetime(3) DEFAULT NULL,

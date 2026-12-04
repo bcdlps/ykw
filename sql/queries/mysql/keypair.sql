@@ -82,12 +82,32 @@ select exists(
         and status = sqlc.arg(active_status)
 ) as exists_flag;
 
+-- name: KeypairCount :one
+select count(*)
+from keypair;
+
 -- name: KeypairCountByAppStatus :one
 select count(*)
 from keypair
 where
     app_id = sqlc.arg(app_id)
     and status = sqlc.arg(status);
+
+-- name: KeypairList :many
+select
+    id,
+    app_id,
+    kid,
+    algorithm,
+    public_key,
+    status,
+    activated_at,
+    retired_at,
+    created_at,
+    updated_at
+from keypair
+order by id desc
+limit ? offset ?;
 
 -- name: KeypairListByApp :many
 select
