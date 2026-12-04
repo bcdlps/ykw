@@ -12,7 +12,7 @@ import (
 
 type HMACManager struct {
 	signingSecret      []byte
-	verifySecrets      [][]byte
+	verifySecret       []byte
 	issuer             string
 	audience           string
 	leeway             time.Duration
@@ -25,20 +25,13 @@ type HMACOption func(*HMACManager)
 
 func WithHMACSigningSecret(secret string) HMACOption {
 	return func(m *HMACManager) {
-		if secret != "" {
-			m.signingSecret = []byte(secret)
-		}
+		m.signingSecret = []byte(secret)
 	}
 }
 
-func WithHMACVerifySecrets(secrets []string) HMACOption {
+func WithHMACVerifySecrets(secret string) HMACOption {
 	return func(m *HMACManager) {
-		m.verifySecrets = make([][]byte, 0, len(secrets))
-		for _, s := range secrets {
-			if s != "" {
-				m.verifySecrets = append(m.verifySecrets, []byte(s))
-			}
-		}
+		m.verifySecret = []byte(secret)
 	}
 }
 
@@ -74,23 +67,6 @@ func NewHMACManager(opts ...HMACOption) *HMACManager {
 		}
 	}
 	return m
-}
-
-func (m *HMACManager) candidateSecrets() [][]byte {
-	total := len(m.verifySecrets)
-	if len(m.signingSecret) > 0 {
-		total++
-	}
-	list := make([][]byte, 0, total)
-	if len(m.signingSecret) > 0 {
-		list = append(list, m.signingSecret)
-	}
-	for _, sec := range m.verifySecrets {
-		if len(sec) > 0 {
-			list = append(list, sec)
-		}
-	}
-	return list
 }
 
 func (m *HMACManager) SignAccessToken(
@@ -141,45 +117,27 @@ func (m *HMACManager) Parse(
 	tokenString string,
 	currentIP, currentUserAgent string,
 ) (*Claims, error) {
-	candidates := m.candidateSecrets()
-	if len(candidates) == 0 {
-		return nil, fmt.Errorf("%w: no hmac secret configured", ErrInvalidToken)
+	jwkKey, err := jwk.Import[jwk.Key](m.signingSecret)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to import signing key: %v", ErrInvalidToken, err)
 	}
 
-	baseOpts := []jwtlib.ParseOption{
+	token, err := jwtlib.Parse(
+		[]byte(tokenString),
 		jwtlib.WithVerify(true),
 		jwtlib.WithValidate(true),
 		jwtlib.WithAcceptableSkew(m.leeway),
 		jwtlib.WithIssuer(m.issuer),
 		jwtlib.WithAudience(m.audience),
-	}
-
-	var (
-		token     jwtlib.Token
-		verifyErr error
+		jwtlib.WithKey(jwa.HS256(), jwkKey),
 	)
-	for _, sec := range candidates {
-		jwkKey, err := jwk.Import[jwk.Key](sec)
-		if err != nil {
-			verifyErr = err
-			continue
-		}
-		opts := append(append([]jwtlib.ParseOption(nil), baseOpts...), jwtlib.WithKey(jwa.HS256(), jwkKey))
-		parsed, err := jwtlib.Parse([]byte(tokenString), opts...)
-		if err == nil {
-			token = parsed
-			verifyErr = nil
-			break
-		}
-		verifyErr = err
-	}
-	if token == nil {
-		return nil, fmt.Errorf("%w: token verification or validation failed: %w", ErrInvalidToken, verifyErr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: token verification or validation failed: %v", ErrInvalidToken, err)
 	}
 
 	claims, err := ParseClaims(token)
 	if err != nil {
-		return nil, fmt.Errorf("%w: failed to parse claims: %w", ErrInvalidToken, err)
+		return nil, fmt.Errorf("%w: failed to parse claims: %v", ErrInvalidToken, err)
 	}
 
 	if m.fingerprintSecret != "" {

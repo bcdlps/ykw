@@ -62,7 +62,7 @@ func newTestManager(t *testing.T, priv *rsa.PrivateKey, enforceFP bool) (*Manage
 func newTestHMACManager(enforceFP bool) *HMACManager {
 	return NewHMACManager(
 		WithHMACSigningSecret(testHMACSecretPrimary),
-		WithHMACVerifySecrets([]string{testHMACSecretOld}),
+		WithHMACVerifySecrets(testHMACSecretOld),
 		WithHMACIssuer("ykw-auth"),
 		WithHMACAudience("ykw-api"),
 		WithHMACLeeway(5*time.Second),

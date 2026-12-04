@@ -45,7 +45,7 @@ func provideHMACManager() *jwt.HMACManager {
 	cfg := conf.Get().JWT
 	return jwt.NewHMACManager(
 		jwt.WithHMACSigningSecret(cfg.SigningSecret),
-		jwt.WithHMACVerifySecrets(cfg.AllSigningSecrets()),
+		jwt.WithHMACVerifySecrets(cfg.SigningSecret),
 		jwt.WithHMACIssuer(cfg.Issuer),
 		jwt.WithHMACAudience(cfg.Audience),
 		jwt.WithHMACLeeway(cfg.Leeway),
