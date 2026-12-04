@@ -13,7 +13,7 @@ func New(app *wire.App) (http.Handler, error) {
 	cfg := conf.Get()
 
 	mux := http.NewServeMux()
-	authMW := middleware.Auth(app.HMACManager)
+	authMW := middleware.Auth(app.HMACManager, app.SessionService)
 	withAuth := func(h http.HandlerFunc) http.Handler {
 		return authMW(h)
 	}

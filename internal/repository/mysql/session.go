@@ -136,10 +136,10 @@ func (r *SessionRepository) ListByUserRealm(
 	return items, nil
 }
 
-func (r *SessionRepository) Touch(ctx context.Context, id int64, now time.Time) error {
+func (r *SessionRepository) Touch(ctx context.Context, identify []byte, now time.Time) error {
 	q := queriesWithContext(ctx, r.queries)
 	err := q.SessionTouch(ctx, sqlc.SessionTouchParams{
-		ID:           id,
+		Identity:     identify,
 		LastActiveAt: &now,
 		UpdatedAt:    now,
 	})

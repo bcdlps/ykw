@@ -170,7 +170,6 @@ type AppListRespItem struct {
 	Status       bool           `json:"status"`
 	RedirectUris jsontext.Value `json:"redirect_uris"`
 	CreatedAt    time.Time      `json:"created_at"`
-	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
 func (s *AppService) List(ctx context.Context, page, perPage int32) ([]AppListRespItem, int64, error) {

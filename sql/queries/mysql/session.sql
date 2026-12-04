@@ -115,7 +115,7 @@ set
     last_active_at = sqlc.arg(last_active_at),
     updated_at = sqlc.arg(updated_at)
 where
-    id = sqlc.arg(id)
+    identity = sqlc.arg(identity)
     and revoked_at is null;
 
 -- name: SessionRevokeByID :exec

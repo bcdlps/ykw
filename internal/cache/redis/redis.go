@@ -32,7 +32,7 @@ var ErrNil = errors.New("redis key not found")
 
 var (
 	mu  sync.RWMutex
-	rdb *Redis
+	rds *Redis
 )
 
 type Redis struct {
@@ -70,8 +70,8 @@ func Init(cfg conf.Redis) error {
 	}
 
 	mu.Lock()
-	old := rdb
-	rdb = &Redis{client: c, prefix: cfg.Prefix}
+	old := rds
+	rds = &Redis{client: c, prefix: cfg.Prefix}
 	mu.Unlock()
 
 	if old != nil && old.client != nil {
@@ -86,11 +86,11 @@ func Init(cfg conf.Redis) error {
 func DB() *Redis {
 	mu.RLock()
 	defer mu.RUnlock()
-	if rdb == nil {
+	if rds == nil {
 		slog.Error("redis client isn't initialized, call Init() first")
 		os.Exit(1)
 	}
-	return rdb
+	return rds
 }
 
 func (r *Redis) key(k string) string {
@@ -110,8 +110,8 @@ func (r *Redis) Client() *goredis.Client {
 
 func Close() error {
 	mu.Lock()
-	r := rdb
-	rdb = nil
+	r := rds
+	rds = nil
 	mu.Unlock()
 
 	if r == nil || r.client == nil {
