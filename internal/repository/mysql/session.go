@@ -27,18 +27,28 @@ func NewSessionRepository(txManager *db.TxManager) (*SessionRepository, error) {
 	}, nil
 }
 
+func newSessionRepositoryWithQueries(q *sqlc.Queries, txManager *db.TxManager) *SessionRepository {
+	return &SessionRepository{
+		queries:   q,
+		txManager: txManager,
+	}
+}
+
 var _ service.SessionRepository = (*SessionRepository)(nil)
 
-func (r *SessionRepository) Tx(
+func (r *SessionRepository) WithinTx(
 	ctx context.Context,
-	opts *sql.TxOptions,
-	fn func(ctx context.Context, q *sqlc.Queries) error,
+	opts *service.TxOptions,
+	fn func(ctx context.Context, txRepo service.SessionRepository) error,
 ) error {
-	return r.txManager.WithinTransaction(ctx, opts, fn)
+	return r.txManager.WithinTransaction(ctx, toSQLTxOptions(opts), func(txCtx context.Context, q *sqlc.Queries) error {
+		return fn(txCtx, newSessionRepositoryWithQueries(q, r.txManager))
+	})
 }
 
 func (r *SessionRepository) Create(ctx context.Context, params service.CreateSessionParams) (int64, error) {
-	id, err := r.queries.SessionCreate(ctx, sqlc.SessionCreateParams{
+	q := queriesWithContext(ctx, r.queries)
+	id, err := q.SessionCreate(ctx, sqlc.SessionCreateParams{
 		Realm:        params.Realm,
 		AppID:        params.AppID,
 		UserID:       params.UserID,
@@ -54,12 +64,12 @@ func (r *SessionRepository) Create(ctx context.Context, params service.CreateSes
 	if err != nil {
 		return 0, fmt.Errorf("session create: %w", err)
 	}
-
 	return id, nil
 }
 
 func (r *SessionRepository) Get(ctx context.Context, id int64) (service.Session, error) {
-	row, err := r.queries.SessionGetByID(ctx, id)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.SessionGetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.Session{}, service.ErrSessionNotFound
@@ -70,7 +80,8 @@ func (r *SessionRepository) Get(ctx context.Context, id int64) (service.Session,
 }
 
 func (r *SessionRepository) GetByIdentity(ctx context.Context, identity []byte) (service.Session, error) {
-	row, err := r.queries.SessionGetByIdentity(ctx, identity)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.SessionGetByIdentity(ctx, identity)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.Session{}, service.ErrSessionNotFound
@@ -87,7 +98,8 @@ func (r *SessionRepository) GetActiveByUserRealmApp(
 	appID int64,
 	now time.Time,
 ) (service.Session, error) {
-	row, err := r.queries.SessionGetActiveByUserRealmApp(ctx, sqlc.SessionGetActiveByUserRealmAppParams{
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.SessionGetActiveByUserRealmApp(ctx, sqlc.SessionGetActiveByUserRealmAppParams{
 		UserID: userID,
 		Realm:  realm,
 		AppID:  appID,
@@ -108,7 +120,8 @@ func (r *SessionRepository) ListByUserRealm(
 	realm enum.Realm,
 	now time.Time,
 ) ([]service.Session, error) {
-	rows, err := r.queries.SessionListByUserRealm(ctx, sqlc.SessionListByUserRealmParams{
+	q := queriesWithContext(ctx, r.queries)
+	rows, err := q.SessionListByUserRealm(ctx, sqlc.SessionListByUserRealmParams{
 		UserID: userID,
 		Realm:  realm,
 		Now:    now,
@@ -124,7 +137,8 @@ func (r *SessionRepository) ListByUserRealm(
 }
 
 func (r *SessionRepository) Touch(ctx context.Context, id int64, now time.Time) error {
-	err := r.queries.SessionTouch(ctx, sqlc.SessionTouchParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.SessionTouch(ctx, sqlc.SessionTouchParams{
 		ID:           id,
 		LastActiveAt: &now,
 		UpdatedAt:    now,
@@ -136,7 +150,8 @@ func (r *SessionRepository) Touch(ctx context.Context, id int64, now time.Time) 
 }
 
 func (r *SessionRepository) RevokeByID(ctx context.Context, id int64, now time.Time) error {
-	err := r.queries.SessionRevokeByID(ctx, sqlc.SessionRevokeByIDParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.SessionRevokeByID(ctx, sqlc.SessionRevokeByIDParams{
 		ID:        id,
 		RevokedAt: &now,
 		UpdatedAt: now,
@@ -148,7 +163,8 @@ func (r *SessionRepository) RevokeByID(ctx context.Context, id int64, now time.T
 }
 
 func (r *SessionRepository) RevokeByIdentity(ctx context.Context, identity []byte, now time.Time) error {
-	err := r.queries.SessionRevokeByIdentity(ctx, sqlc.SessionRevokeByIdentityParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.SessionRevokeByIdentity(ctx, sqlc.SessionRevokeByIdentityParams{
 		Identity:  identity,
 		RevokedAt: &now,
 		UpdatedAt: now,
@@ -166,7 +182,8 @@ func (r *SessionRepository) RevokeByUserRealmApp(
 	appID int64,
 	now time.Time,
 ) error {
-	err := r.queries.SessionRevokeByUserRealmApp(ctx, sqlc.SessionRevokeByUserRealmAppParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.SessionRevokeByUserRealmApp(ctx, sqlc.SessionRevokeByUserRealmAppParams{
 		UserID:    userID,
 		Realm:     realm,
 		AppID:     appID,
@@ -180,7 +197,8 @@ func (r *SessionRepository) RevokeByUserRealmApp(
 }
 
 func (r *SessionRepository) RevokeByApp(ctx context.Context, appID int64, now time.Time) error {
-	err := r.queries.SessionRevokeByApp(ctx, sqlc.SessionRevokeByAppParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.SessionRevokeByApp(ctx, sqlc.SessionRevokeByAppParams{
 		AppID:     appID,
 		RevokedAt: &now,
 		UpdatedAt: now,
@@ -192,7 +210,8 @@ func (r *SessionRepository) RevokeByApp(ctx context.Context, appID int64, now ti
 }
 
 func (r *SessionRepository) RevokeAllByUser(ctx context.Context, userID int64, now time.Time) error {
-	err := r.queries.SessionRevokeAllByUser(ctx, sqlc.SessionRevokeAllByUserParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.SessionRevokeAllByUser(ctx, sqlc.SessionRevokeAllByUserParams{
 		UserID:    userID,
 		RevokedAt: &now,
 		UpdatedAt: now,
@@ -204,7 +223,8 @@ func (r *SessionRepository) RevokeAllByUser(ctx context.Context, userID int64, n
 }
 
 func (r *SessionRepository) DeleteExpiredOrRevoked(ctx context.Context, expiredBefore time.Time, revokedBefore *time.Time) error {
-	err := r.queries.SessionDeleteExpiredOrRevoked(ctx, sqlc.SessionDeleteExpiredOrRevokedParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.SessionDeleteExpiredOrRevoked(ctx, sqlc.SessionDeleteExpiredOrRevokedParams{
 		ExpiredBefore: expiredBefore,
 		RevokedBefore: revokedBefore,
 	})

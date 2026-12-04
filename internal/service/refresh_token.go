@@ -1,10 +1,8 @@
 package service
 
 import (
-	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 )
@@ -22,7 +20,7 @@ type RefreshToken struct {
 	UserID    int64
 	SessionID int64
 	JTI       []byte
-	Identity  [32]byte
+	Identity  []byte
 	ExpiresAt time.Time
 	UsedAt    *time.Time
 	RevokedAt *time.Time
@@ -35,16 +33,16 @@ type CreateRefreshTokenParams struct {
 	UserID    int64
 	SessionID int64
 	JTI       []byte
-	Identity  [32]byte
+	Identity  []byte
 	ExpiresAt time.Time
 	Now       time.Time
 }
 
 type RefreshTokenRepository interface {
-	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
+	WithinTx(ctx context.Context, opts *TxOptions, fn func(ctx context.Context, txRepo RefreshTokenRepository) error) error
 	Create(ctx context.Context, params CreateRefreshTokenParams) error
 	Get(ctx context.Context, id int64) (RefreshToken, error)
-	GetByIdentity(ctx context.Context, identity [32]byte) (RefreshToken, error)
+	GetByIdentity(ctx context.Context, identity []byte) (RefreshToken, error)
 	GetByJTI(ctx context.Context, jti []byte) (RefreshToken, error)
 	MarkUsed(ctx context.Context, id int64, usedAt, now time.Time) (int64, error)
 	RevokeByID(ctx context.Context, id int64, now time.Time) error

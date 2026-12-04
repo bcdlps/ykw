@@ -27,24 +27,34 @@ func NewRefreshTokenRepository(txManager *db.TxManager) (*RefreshTokenRepository
 	}, nil
 }
 
+func newRefreshTokenRepositoryWithQueries(q *sqlc.Queries, txManager *db.TxManager) *RefreshTokenRepository {
+	return &RefreshTokenRepository{
+		queries:   q,
+		txManager: txManager,
+	}
+}
+
 var _ service.RefreshTokenRepository = (*RefreshTokenRepository)(nil)
 
-func (r *RefreshTokenRepository) Tx(
+func (r *RefreshTokenRepository) WithinTx(
 	ctx context.Context,
-	opts *sql.TxOptions,
-	fn func(ctx context.Context, q *sqlc.Queries) error,
+	opts *service.TxOptions,
+	fn func(ctx context.Context, txRepo service.RefreshTokenRepository) error,
 ) error {
-	return r.txManager.WithinTransaction(ctx, opts, fn)
+	return r.txManager.WithinTransaction(ctx, toSQLTxOptions(opts), func(txCtx context.Context, q *sqlc.Queries) error {
+		return fn(txCtx, newRefreshTokenRepositoryWithQueries(q, r.txManager))
+	})
 }
 
 func (r *RefreshTokenRepository) Create(ctx context.Context, params service.CreateRefreshTokenParams) error {
-	err := r.queries.RefreshTokenCreate(ctx, sqlc.RefreshTokenCreateParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.RefreshTokenCreate(ctx, sqlc.RefreshTokenCreateParams{
 		Realm:     params.Realm,
 		AppID:     params.AppID,
 		UserID:    params.UserID,
 		SessionID: params.SessionID,
 		Jti:       params.JTI,
-		Identity:  params.Identity[:],
+		Identity:  params.Identity,
 		ExpiresAt: params.ExpiresAt,
 		CreatedAt: params.Now,
 	})
@@ -55,7 +65,8 @@ func (r *RefreshTokenRepository) Create(ctx context.Context, params service.Crea
 }
 
 func (r *RefreshTokenRepository) Get(ctx context.Context, id int64) (service.RefreshToken, error) {
-	row, err := r.queries.RefreshTokenGetByID(ctx, id)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.RefreshTokenGetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.RefreshToken{}, service.ErrRefreshTokenNotFound
@@ -65,8 +76,9 @@ func (r *RefreshTokenRepository) Get(ctx context.Context, id int64) (service.Ref
 	return mapRefreshTokenRow(row)
 }
 
-func (r *RefreshTokenRepository) GetByIdentity(ctx context.Context, identity [32]byte) (service.RefreshToken, error) {
-	row, err := r.queries.RefreshTokenGetByIdentity(ctx, identity[:])
+func (r *RefreshTokenRepository) GetByIdentity(ctx context.Context, identity []byte) (service.RefreshToken, error) {
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.RefreshTokenGetByIdentity(ctx, identity[:])
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.RefreshToken{}, service.ErrRefreshTokenNotFound
@@ -77,7 +89,8 @@ func (r *RefreshTokenRepository) GetByIdentity(ctx context.Context, identity [32
 }
 
 func (r *RefreshTokenRepository) GetByJTI(ctx context.Context, jti []byte) (service.RefreshToken, error) {
-	row, err := r.queries.RefreshTokenGetByJTI(ctx, jti)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.RefreshTokenGetByJTI(ctx, jti)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.RefreshToken{}, service.ErrRefreshTokenNotFound
@@ -88,7 +101,8 @@ func (r *RefreshTokenRepository) GetByJTI(ctx context.Context, jti []byte) (serv
 }
 
 func (r *RefreshTokenRepository) MarkUsed(ctx context.Context, id int64, usedAt, now time.Time) (int64, error) {
-	rowsAffected, err := r.queries.RefreshTokenMarkUsed(ctx, sqlc.RefreshTokenMarkUsedParams{
+	q := queriesWithContext(ctx, r.queries)
+	rowsAffected, err := q.RefreshTokenMarkUsed(ctx, sqlc.RefreshTokenMarkUsedParams{
 		UsedAt: &usedAt,
 		ID:     id,
 		Now:    now,
@@ -100,7 +114,8 @@ func (r *RefreshTokenRepository) MarkUsed(ctx context.Context, id int64, usedAt,
 }
 
 func (r *RefreshTokenRepository) RevokeByID(ctx context.Context, id int64, now time.Time) error {
-	err := r.queries.RefreshTokenRevokeByID(ctx, sqlc.RefreshTokenRevokeByIDParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.RefreshTokenRevokeByID(ctx, sqlc.RefreshTokenRevokeByIDParams{
 		RevokedAt: &now,
 		ID:        id,
 	})
@@ -111,7 +126,8 @@ func (r *RefreshTokenRepository) RevokeByID(ctx context.Context, id int64, now t
 }
 
 func (r *RefreshTokenRepository) RevokeBySession(ctx context.Context, sessionID int64, now time.Time) error {
-	err := r.queries.RefreshTokenRevokeBySession(ctx, sqlc.RefreshTokenRevokeBySessionParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.RefreshTokenRevokeBySession(ctx, sqlc.RefreshTokenRevokeBySessionParams{
 		RevokedAt: &now,
 		SessionID: sessionID,
 	})
@@ -128,7 +144,8 @@ func (r *RefreshTokenRepository) RevokeByUserRealmApp(
 	appID int64,
 	now time.Time,
 ) error {
-	err := r.queries.RefreshTokenRevokeByUserRealmApp(ctx, sqlc.RefreshTokenRevokeByUserRealmAppParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.RefreshTokenRevokeByUserRealmApp(ctx, sqlc.RefreshTokenRevokeByUserRealmAppParams{
 		RevokedAt: &now,
 		UserID:    userID,
 		Realm:     realm,
@@ -141,7 +158,8 @@ func (r *RefreshTokenRepository) RevokeByUserRealmApp(
 }
 
 func (r *RefreshTokenRepository) RevokeByApp(ctx context.Context, appID int64, now time.Time) error {
-	err := r.queries.RefreshTokenRevokeByApp(ctx, sqlc.RefreshTokenRevokeByAppParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.RefreshTokenRevokeByApp(ctx, sqlc.RefreshTokenRevokeByAppParams{
 		RevokedAt: &now,
 		AppID:     appID,
 	})
@@ -152,7 +170,8 @@ func (r *RefreshTokenRepository) RevokeByApp(ctx context.Context, appID int64, n
 }
 
 func (r *RefreshTokenRepository) RevokeAllByUser(ctx context.Context, userID int64, now time.Time) error {
-	err := r.queries.RefreshTokenRevokeAllByUser(ctx, sqlc.RefreshTokenRevokeAllByUserParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.RefreshTokenRevokeAllByUser(ctx, sqlc.RefreshTokenRevokeAllByUserParams{
 		RevokedAt: &now,
 		UserID:    userID,
 	})
@@ -163,7 +182,8 @@ func (r *RefreshTokenRepository) RevokeAllByUser(ctx context.Context, userID int
 }
 
 func (r *RefreshTokenRepository) DeleteExpiredOrRevoked(ctx context.Context, expiredBefore time.Time, revokedBefore *time.Time) error {
-	err := r.queries.RefreshTokenDeleteExpiredOrRevoked(ctx, sqlc.RefreshTokenDeleteExpiredOrRevokedParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.RefreshTokenDeleteExpiredOrRevoked(ctx, sqlc.RefreshTokenDeleteExpiredOrRevokedParams{
 		ExpiredBefore: expiredBefore,
 		RevokedBefore: revokedBefore,
 	})
@@ -180,8 +200,8 @@ func (r *RefreshTokenRepository) Rotate(
 	now time.Time,
 ) (service.RefreshToken, error) {
 	var created service.RefreshToken
-	err := r.txManager.WithinTransaction(ctx, nil, func(ctx context.Context, q *sqlc.Queries) error {
-		affected, err := q.RefreshTokenMarkUsed(ctx, sqlc.RefreshTokenMarkUsedParams{
+	err := r.txManager.WithinTransaction(ctx, nil, func(txCtx context.Context, q *sqlc.Queries) error {
+		affected, err := q.RefreshTokenMarkUsed(txCtx, sqlc.RefreshTokenMarkUsedParams{
 			UsedAt: &now,
 			ID:     tokenID,
 			Now:    now,
@@ -191,7 +211,7 @@ func (r *RefreshTokenRepository) Rotate(
 		}
 
 		if affected == 0 {
-			existing, err := q.RefreshTokenGetByID(ctx, tokenID)
+			existing, err := q.RefreshTokenGetByID(txCtx, tokenID)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					return service.ErrRefreshTokenNotFound
@@ -199,11 +219,11 @@ func (r *RefreshTokenRepository) Rotate(
 				return fmt.Errorf("get refresh token after failed mark: %w", err)
 			}
 			if existing.UsedAt != nil && existing.RevokedAt == nil {
-				_ = q.RefreshTokenRevokeBySession(ctx, sqlc.RefreshTokenRevokeBySessionParams{
+				_ = q.RefreshTokenRevokeBySession(txCtx, sqlc.RefreshTokenRevokeBySessionParams{
 					RevokedAt: &now,
 					SessionID: existing.SessionID,
 				})
-				_ = q.SessionRevokeByID(ctx, sqlc.SessionRevokeByIDParams{
+				_ = q.SessionRevokeByID(txCtx, sqlc.SessionRevokeByIDParams{
 					ID:        existing.SessionID,
 					RevokedAt: &now,
 					UpdatedAt: now,
@@ -213,7 +233,7 @@ func (r *RefreshTokenRepository) Rotate(
 			return service.ErrRefreshTokenInvalid
 		}
 
-		if err := q.RefreshTokenCreate(ctx, sqlc.RefreshTokenCreateParams{
+		if err := q.RefreshTokenCreate(txCtx, sqlc.RefreshTokenCreateParams{
 			Realm:     next.Realm,
 			AppID:     next.AppID,
 			UserID:    next.UserID,
@@ -248,8 +268,8 @@ func mapRefreshTokenRow(row sqlc.RefreshToken) (service.RefreshToken, error) {
 	if len(row.Identity) != 32 {
 		return service.RefreshToken{}, fmt.Errorf("invalid refresh token identity length: %d", len(row.Identity))
 	}
-	var idBytes [32]byte
-	copy(idBytes[:], row.Identity)
+	idBytes := make([]byte, len(row.Identity))
+	copy(idBytes, row.Identity)
 	return service.RefreshToken{
 		ID:        row.ID,
 		Realm:     row.Realm,

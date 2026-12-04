@@ -8,6 +8,23 @@ import (
 	"fmt"
 )
 
+type txContextKey struct{}
+
+func WithTx(ctx context.Context, tx *sql.Tx) context.Context {
+	if ctx == nil || tx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, txContextKey{}, tx)
+}
+
+func TxFromContext(ctx context.Context) (*sql.Tx, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	tx, ok := ctx.Value(txContextKey{}).(*sql.Tx)
+	return tx, ok && tx != nil
+}
+
 type TxFunc func(ctx context.Context, q *sqlc.Queries) error
 
 type TxManager struct {
@@ -41,13 +58,15 @@ func (m *TxManager) WithinTransaction(
 	if m == nil || m.database == nil || m.queries == nil {
 		return errors.New("transaction: manager is not initialized")
 	}
-
 	if fn == nil {
 		return errors.New("transaction: callback is nil")
 	}
-
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("transaction: context: %w", err)
+	}
+
+	if existingTx, ok := TxFromContext(ctx); ok {
+		return fn(ctx, m.queries.WithTx(existingTx))
 	}
 
 	tx, err := m.database.BeginTx(ctx, opts)
@@ -59,8 +78,10 @@ func (m *TxManager) WithinTransaction(
 		_ = tx.Rollback()
 	}()
 
+	txCtx := WithTx(ctx, tx)
 	qtx := m.queries.WithTx(tx)
-	if err := fn(ctx, qtx); err != nil {
+
+	if err := fn(txCtx, qtx); err != nil {
 		return err
 	}
 

@@ -27,18 +27,28 @@ func NewKeypairRepository(txManager *db.TxManager) (*KeypairRepository, error) {
 	}, nil
 }
 
+func newKeypairRepositoryWithQueries(q *sqlc.Queries, txManager *db.TxManager) *KeypairRepository {
+	return &KeypairRepository{
+		queries:   q,
+		txManager: txManager,
+	}
+}
+
 var _ service.KeypairRepository = (*KeypairRepository)(nil)
 
-func (r *KeypairRepository) Tx(
+func (r *KeypairRepository) WithinTx(
 	ctx context.Context,
-	opts *sql.TxOptions,
-	fn func(ctx context.Context, q *sqlc.Queries) error,
+	opts *service.TxOptions,
+	fn func(ctx context.Context, txRepo service.KeypairRepository) error,
 ) error {
-	return r.txManager.WithinTransaction(ctx, opts, fn)
+	return r.txManager.WithinTransaction(ctx, toSQLTxOptions(opts), func(txCtx context.Context, q *sqlc.Queries) error {
+		return fn(txCtx, newKeypairRepositoryWithQueries(q, r.txManager))
+	})
 }
 
 func (r *KeypairRepository) Create(ctx context.Context, params service.CreateKeypairParams) error {
-	err := r.queries.KeypairCreate(ctx, sqlc.KeypairCreateParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.KeypairCreate(ctx, sqlc.KeypairCreateParams{
 		AppID:       params.AppID,
 		Kid:         params.KID,
 		Algorithm:   params.Algorithm,
@@ -56,7 +66,8 @@ func (r *KeypairRepository) Create(ctx context.Context, params service.CreateKey
 }
 
 func (r *KeypairRepository) Get(ctx context.Context, id int64) (service.Keypair, error) {
-	row, err := r.queries.KeypairGetByID(ctx, id)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.KeypairGetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.Keypair{}, service.ErrKeypairNotFound
@@ -67,7 +78,8 @@ func (r *KeypairRepository) Get(ctx context.Context, id int64) (service.Keypair,
 }
 
 func (r *KeypairRepository) GetByKID(ctx context.Context, kid []byte) (service.Keypair, error) {
-	row, err := r.queries.KeypairGetByKID(ctx, kid)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.KeypairGetByKID(ctx, kid)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.Keypair{}, service.ErrKeypairNotFound
@@ -82,7 +94,8 @@ func (r *KeypairRepository) GetActiveByApp(
 	appID int64,
 	activeStatus enum.KeypairStatus,
 ) (service.Keypair, error) {
-	row, err := r.queries.KeypairGetActiveByApp(ctx, sqlc.KeypairGetActiveByAppParams{
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.KeypairGetActiveByApp(ctx, sqlc.KeypairGetActiveByAppParams{
 		AppID:        appID,
 		ActiveStatus: activeStatus,
 	})
@@ -100,7 +113,8 @@ func (r *KeypairRepository) ExistsActiveByApp(
 	appID int64,
 	activeStatus enum.KeypairStatus,
 ) (bool, error) {
-	exists, err := r.queries.KeypairExistsActiveByApp(ctx, sqlc.KeypairExistsActiveByAppParams{
+	q := queriesWithContext(ctx, r.queries)
+	exists, err := q.KeypairExistsActiveByApp(ctx, sqlc.KeypairExistsActiveByAppParams{
 		AppID:        appID,
 		ActiveStatus: activeStatus,
 	})
@@ -115,7 +129,8 @@ func (r *KeypairRepository) CountByAppStatus(
 	appID int64,
 	status enum.KeypairStatus,
 ) (int64, error) {
-	total, err := r.queries.KeypairCountByAppStatus(ctx, sqlc.KeypairCountByAppStatusParams{
+	q := queriesWithContext(ctx, r.queries)
+	total, err := q.KeypairCountByAppStatus(ctx, sqlc.KeypairCountByAppStatusParams{
 		AppID:  appID,
 		Status: status,
 	})
@@ -126,7 +141,8 @@ func (r *KeypairRepository) CountByAppStatus(
 }
 
 func (r *KeypairRepository) ListByApp(ctx context.Context, appID int64) ([]service.Keypair, error) {
-	rows, err := r.queries.KeypairListByApp(ctx, appID)
+	q := queriesWithContext(ctx, r.queries)
+	rows, err := q.KeypairListByApp(ctx, appID)
 	if err != nil {
 		return nil, fmt.Errorf("keypair list by app: %w", err)
 	}
@@ -154,7 +170,8 @@ func (r *KeypairRepository) ListActiveOrGrace(
 	activeStatus, graceStatus enum.KeypairStatus,
 	now time.Time,
 ) ([]service.Keypair, error) {
-	rows, err := r.queries.KeypairListActiveOrGrace(ctx, sqlc.KeypairListActiveOrGraceParams{
+	q := queriesWithContext(ctx, r.queries)
+	rows, err := q.KeypairListActiveOrGrace(ctx, sqlc.KeypairListActiveOrGraceParams{
 		AppID:        appID,
 		ActiveStatus: activeStatus,
 		GraceStatus:  graceStatus,
@@ -185,7 +202,8 @@ func (r *KeypairRepository) Retire(
 	retiredStatus enum.KeypairStatus,
 	retiredAt, now time.Time,
 ) error {
-	err := r.queries.KeypairRetire(ctx, sqlc.KeypairRetireParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.KeypairRetire(ctx, sqlc.KeypairRetireParams{
 		RetiredStatus: retiredStatus,
 		RetiredAt:     &retiredAt,
 		UpdatedAt:     now,
@@ -205,8 +223,8 @@ func (r *KeypairRepository) Rotate(
 	now time.Time,
 ) error {
 	_ = retiredStatus
-	return r.txManager.WithinTransaction(ctx, nil, func(ctx context.Context, q *sqlc.Queries) error {
-		exists, err := q.KeypairExistsActiveByApp(ctx, sqlc.KeypairExistsActiveByAppParams{
+	return r.txManager.WithinTransaction(ctx, nil, func(txCtx context.Context, q *sqlc.Queries) error {
+		exists, err := q.KeypairExistsActiveByApp(txCtx, sqlc.KeypairExistsActiveByAppParams{
 			AppID:        appID,
 			ActiveStatus: enum.KeypairStatusActive,
 		})
@@ -217,7 +235,7 @@ func (r *KeypairRepository) Rotate(
 			return service.ErrKeypairNoActive
 		}
 
-		if err := q.KeypairTransitionStatusByApp(ctx, sqlc.KeypairTransitionStatusByAppParams{
+		if err := q.KeypairTransitionStatusByApp(txCtx, sqlc.KeypairTransitionStatusByAppParams{
 			ToStatus:   graceStatus,
 			RetiredAt:  nil,
 			UpdatedAt:  now,
@@ -227,7 +245,7 @@ func (r *KeypairRepository) Rotate(
 			return fmt.Errorf("transition active keypair to grace: %w", err)
 		}
 
-		if err := q.KeypairCreate(ctx, sqlc.KeypairCreateParams{
+		if err := q.KeypairCreate(txCtx, sqlc.KeypairCreateParams{
 			AppID:       appID,
 			Kid:         next.KID,
 			Algorithm:   next.Algorithm,

@@ -28,18 +28,28 @@ func NewUserRepository(txManager *db.TxManager) (*UserRepository, error) {
 	}, nil
 }
 
-func (r *UserRepository) Tx(
-	ctx context.Context,
-	opts *sql.TxOptions,
-	fn func(ctx context.Context, q *sqlc.Queries) error,
-) error {
-	return r.txManager.WithinTransaction(ctx, opts, fn)
+func newUserRepositoryWithQueries(q *sqlc.Queries, txManager *db.TxManager) *UserRepository {
+	return &UserRepository{
+		queries:   q,
+		txManager: txManager,
+	}
 }
 
 var _ service.UserRepository = (*UserRepository)(nil)
 
+func (r *UserRepository) WithinTx(
+	ctx context.Context,
+	opts *service.TxOptions,
+	fn func(ctx context.Context, txRepo service.UserRepository) error,
+) error {
+	return r.txManager.WithinTransaction(ctx, toSQLTxOptions(opts), func(txCtx context.Context, q *sqlc.Queries) error {
+		return fn(txCtx, newUserRepositoryWithQueries(q, r.txManager))
+	})
+}
+
 func (r *UserRepository) Create(ctx context.Context, params service.CreateUserParams) error {
-	err := r.queries.UserCreate(ctx, sqlc.UserCreateParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.UserCreate(ctx, sqlc.UserCreateParams{
 		Uuid:         params.UUID,
 		Username:     params.Username,
 		Email:        params.Email,
@@ -60,7 +70,8 @@ func (r *UserRepository) Create(ctx context.Context, params service.CreateUserPa
 }
 
 func (r *UserRepository) Get(ctx context.Context, id int64) (service.User, error) {
-	row, err := r.queries.UserGet(ctx, id)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.UserGet(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.User{}, service.ErrUserNotFound
@@ -71,7 +82,8 @@ func (r *UserRepository) Get(ctx context.Context, id int64) (service.User, error
 }
 
 func (r *UserRepository) GetByName(ctx context.Context, username string) (service.User, error) {
-	row, err := r.queries.UserGetByName(ctx, username)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.UserGetByName(ctx, username)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.User{}, service.ErrUserNotFound
@@ -82,7 +94,8 @@ func (r *UserRepository) GetByName(ctx context.Context, username string) (servic
 }
 
 func (r *UserRepository) GetByEmail(ctx context.Context, email string) (service.User, error) {
-	row, err := r.queries.UserGetByEmail(ctx, email)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.UserGetByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.User{}, service.ErrUserNotFound
@@ -93,7 +106,8 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (service.
 }
 
 func (r *UserRepository) GetByUUID(ctx context.Context, id []byte) (service.User, error) {
-	row, err := r.queries.UserGetByUUID(ctx, id)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.UserGetByUUID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.User{}, service.ErrUserNotFound
@@ -104,7 +118,8 @@ func (r *UserRepository) GetByUUID(ctx context.Context, id []byte) (service.User
 }
 
 func (r *UserRepository) CheckDuplicate(ctx context.Context, username, email string, excludeID int64) (bool, error) {
-	exists, err := r.queries.UserCheckDuplicate(ctx, sqlc.UserCheckDuplicateParams{
+	q := queriesWithContext(ctx, r.queries)
+	exists, err := q.UserCheckDuplicate(ctx, sqlc.UserCheckDuplicateParams{
 		Username:  username,
 		Email:     email,
 		ExcludeID: excludeID,
@@ -116,7 +131,8 @@ func (r *UserRepository) CheckDuplicate(ctx context.Context, username, email str
 }
 
 func (r *UserRepository) List(ctx context.Context, limit, offset int32) ([]service.User, error) {
-	rows, err := r.queries.UserList(ctx, sqlc.UserListParams{
+	q := queriesWithContext(ctx, r.queries)
+	rows, err := q.UserList(ctx, sqlc.UserListParams{
 		Limit:  limit,
 		Offset: offset,
 	})
@@ -141,7 +157,8 @@ func (r *UserRepository) List(ctx context.Context, limit, offset int32) ([]servi
 }
 
 func (r *UserRepository) Count(ctx context.Context) (int64, error) {
-	total, err := r.queries.UserCount(ctx)
+	q := queriesWithContext(ctx, r.queries)
+	total, err := q.UserCount(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("user count: %w", err)
 	}
@@ -149,7 +166,8 @@ func (r *UserRepository) Count(ctx context.Context) (int64, error) {
 }
 
 func (r *UserRepository) UpdateLastLogin(ctx context.Context, id int64, at time.Time) error {
-	err := r.queries.UserUpdateLastLogin(ctx, sqlc.UserUpdateLastLoginParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.UserUpdateLastLogin(ctx, sqlc.UserUpdateLastLoginParams{
 		ID:          id,
 		LastLoginAt: &at,
 		UpdatedAt:   at,
@@ -161,7 +179,8 @@ func (r *UserRepository) UpdateLastLogin(ctx context.Context, id int64, at time.
 }
 
 func (r *UserRepository) UpdatePassword(ctx context.Context, id int64, passwordHash []byte, now time.Time) error {
-	err := r.queries.UserUpdatePassword(ctx, sqlc.UserUpdatePasswordParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.UserUpdatePassword(ctx, sqlc.UserUpdatePasswordParams{
 		ID:           id,
 		PasswordHash: passwordHash,
 		UpdatedAt:    now,
@@ -173,7 +192,8 @@ func (r *UserRepository) UpdatePassword(ctx context.Context, id int64, passwordH
 }
 
 func (r *UserRepository) UpdateStatus(ctx context.Context, id int64, status bool, now time.Time) error {
-	err := r.queries.UserUpdateStatus(ctx, sqlc.UserUpdateStatusParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.UserUpdateStatus(ctx, sqlc.UserUpdateStatusParams{
 		ID:        id,
 		Status:    status,
 		UpdatedAt: now,
@@ -185,7 +205,8 @@ func (r *UserRepository) UpdateStatus(ctx context.Context, id int64, status bool
 }
 
 func (r *UserRepository) SoftDelete(ctx context.Context, id int64, now time.Time) error {
-	err := r.queries.UserSoftDelete(ctx, sqlc.UserSoftDeleteParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.UserSoftDelete(ctx, sqlc.UserSoftDeleteParams{
 		ID:        id,
 		DeletedAt: &now,
 		UpdatedAt: now,
@@ -197,28 +218,28 @@ func (r *UserRepository) SoftDelete(ctx context.Context, id int64, now time.Time
 }
 
 func (r *UserRepository) DisableAndRevokeAll(ctx context.Context, id int64, now time.Time) error {
-	return r.txManager.WithinTransaction(ctx, nil, func(ctx context.Context, q *sqlc.Queries) error {
-		if err := q.UserUpdateStatus(ctx, sqlc.UserUpdateStatusParams{
+	return r.txManager.WithinTransaction(ctx, nil, func(txCtx context.Context, q *sqlc.Queries) error {
+		if err := q.UserUpdateStatus(txCtx, sqlc.UserUpdateStatusParams{
 			ID:        id,
 			Status:    false,
 			UpdatedAt: now,
 		}); err != nil {
 			return fmt.Errorf("disable user: %w", err)
 		}
-		return revokeAllByUserWithQueries(ctx, q, id, now)
+		return revokeAllByUserWithQueries(txCtx, q, id, now)
 	})
 }
 
 func (r *UserRepository) SoftDeleteAndRevokeAll(ctx context.Context, id int64, now time.Time) error {
-	return r.txManager.WithinTransaction(ctx, nil, func(ctx context.Context, q *sqlc.Queries) error {
-		if err := q.UserSoftDelete(ctx, sqlc.UserSoftDeleteParams{
+	return r.txManager.WithinTransaction(ctx, nil, func(txCtx context.Context, q *sqlc.Queries) error {
+		if err := q.UserSoftDelete(txCtx, sqlc.UserSoftDeleteParams{
 			ID:        id,
 			DeletedAt: &now,
 			UpdatedAt: now,
 		}); err != nil {
 			return fmt.Errorf("soft delete user: %w", err)
 		}
-		return revokeAllByUserWithQueries(ctx, q, id, now)
+		return revokeAllByUserWithQueries(txCtx, q, id, now)
 	})
 }
 

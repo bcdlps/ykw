@@ -1,12 +1,14 @@
 package service
 
 import (
-	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
+	"bcdlps/ykw/pkg/hashutil"
+	"bcdlps/ykw/pkg/random"
 	"context"
-	"database/sql"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -23,7 +25,7 @@ type App struct {
 	Name             string
 	Type             enum.AppType
 	Status           bool
-	RedirectURIs     json.RawMessage
+	RedirectUris     jsontext.Value
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	DeletedAt        *time.Time
@@ -35,7 +37,7 @@ type CreateAppParams struct {
 	Name             string
 	Type             enum.AppType
 	Status           bool
-	RedirectURIs     json.RawMessage
+	RedirectUris     jsontext.Value
 	Now              time.Time
 }
 
@@ -44,13 +46,13 @@ type UpdateAppParams struct {
 	Name         string
 	Type         enum.AppType
 	Status       bool
-	RedirectURIs json.RawMessage
+	RedirectURIs jsontext.Value
 	Now          time.Time
 }
 
 type AppRepository interface {
-	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
-	Create(ctx context.Context, params CreateAppParams) error
+	WithinTx(ctx context.Context, opts *TxOptions, fn func(ctx context.Context, txRepo AppRepository) error) error
+	Create(ctx context.Context, params CreateAppParams) (int64, error)
 	Get(ctx context.Context, id int64) (App, error)
 	GetByClientID(ctx context.Context, clientID string) (App, error)
 	CheckDuplicate(ctx context.Context, clientID string, excludeID int64) (bool, error)
@@ -65,9 +67,76 @@ type AppRepository interface {
 }
 
 type AppService struct {
-	repo AppRepository
+	repo    AppRepository
+	keypair KeypairRepository
 }
 
-func NewAppService(repo AppRepository) *AppService {
-	return &AppService{repo: repo}
+func NewAppService(repo AppRepository, keypair KeypairRepository) *AppService {
+	return &AppService{repo: repo, keypair: keypair}
 }
+
+type AppCreateResp struct {
+	ClientSecret string `json:"client_secret"`
+}
+
+func (s *AppService) Create(
+	ctx context.Context,
+	clientID string,
+	name string,
+	appType enum.AppType,
+	redirectUris jsontext.Value,
+) (*AppCreateResp, error) {
+	exists, err := s.repo.CheckDuplicate(ctx, clientID, 0)
+	if err != nil {
+		slog.Error("[App Create] check duplicate failed", "client_id", clientID, "err", err)
+		return nil, fmt.Errorf("check app duplicate: %w", err)
+	}
+
+	if exists {
+		return nil, ErrAppDuplicate
+	}
+
+	var (
+		clientSecret      []byte
+		clientSecretPlain string
+	)
+
+	if appType == enum.AppTypeConfidential {
+		clientSecretPlain = random.MustAlphanumeric(64)
+		clientSecret = hashutil.Sum256([]byte(clientSecretPlain))
+	}
+
+	now := time.Now()
+	var createdID int64
+	err = s.repo.WithinTx(ctx, nil, func(txCtx context.Context, txRepo AppRepository) error {
+		id, err := txRepo.Create(txCtx, CreateAppParams{
+			ClientID:         clientID,
+			ClientSecretHash: clientSecret,
+			Name:             name,
+			Type:             appType,
+			Status:           true,
+			RedirectUris:     redirectUris,
+			Now:              now,
+		})
+		if err != nil {
+			return fmt.Errorf("create app: %w", err)
+		}
+
+		createdID = id
+		return nil
+	})
+	if err != nil {
+		slog.Error("[App Create] save app failed", "client_id", clientID, "app_id", createdID, "err", err)
+		return nil, err
+	}
+
+	return &AppCreateResp{
+		ClientSecret: clientSecretPlain,
+	}, nil
+}
+
+func (s *AppService) Info(ctx context.Context, id int64) {}
+
+func (s *AppService) List(ctx context.Context, page, perPage int32) {}
+
+func (s *AppService) Update(ctx context.Context, id int64) {}

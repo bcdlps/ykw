@@ -1,10 +1,8 @@
 package service
 
 import (
-	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 )
@@ -45,7 +43,7 @@ type CreateSessionParams struct {
 }
 
 type SessionRepository interface {
-	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
+	WithinTx(ctx context.Context, opts *TxOptions, fn func(ctx context.Context, txRepo SessionRepository) error) error
 	Create(ctx context.Context, params CreateSessionParams) (int64, error)
 	Get(ctx context.Context, id int64) (Session, error)
 	GetByIdentity(ctx context.Context, identity []byte) (Session, error)

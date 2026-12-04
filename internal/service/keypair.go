@@ -1,10 +1,8 @@
 package service
 
 import (
-	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 )
@@ -41,7 +39,7 @@ type CreateKeypairParams struct {
 }
 
 type KeypairRepository interface {
-	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
+	WithinTx(ctx context.Context, opts *TxOptions, fn func(ctx context.Context, txRepo KeypairRepository) error) error
 	Create(ctx context.Context, params CreateKeypairParams) error
 	Get(ctx context.Context, id int64) (Keypair, error)
 	GetByKID(ctx context.Context, kid []byte) (Keypair, error)

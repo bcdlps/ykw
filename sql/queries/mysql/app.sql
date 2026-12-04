@@ -1,4 +1,4 @@
--- name: AppCreate :exec
+-- name: AppCreate :execlastid
 insert into app (
     client_id,
     client_secret_hash,

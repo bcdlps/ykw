@@ -26,35 +26,46 @@ func NewAppRepository(txManager *db.TxManager) (*AppRepository, error) {
 	}, nil
 }
 
-var _ service.AppRepository = (*AppRepository)(nil)
-
-func (r *AppRepository) Tx(
-	ctx context.Context,
-	opts *sql.TxOptions,
-	fn func(ctx context.Context, q *sqlc.Queries) error,
-) error {
-	return r.txManager.WithinTransaction(ctx, opts, fn)
+func newAppRepositoryWithQueries(q *sqlc.Queries, txManager *db.TxManager) *AppRepository {
+	return &AppRepository{
+		queries:   q,
+		txManager: txManager,
+	}
 }
 
-func (r *AppRepository) Create(ctx context.Context, params service.CreateAppParams) error {
-	err := r.queries.AppCreate(ctx, sqlc.AppCreateParams{
+var _ service.AppRepository = (*AppRepository)(nil)
+
+func (r *AppRepository) WithinTx(
+	ctx context.Context,
+	opts *service.TxOptions,
+	fn func(ctx context.Context, txRepo service.AppRepository) error,
+) error {
+	return r.txManager.WithinTransaction(ctx, toSQLTxOptions(opts), func(txCtx context.Context, q *sqlc.Queries) error {
+		return fn(txCtx, newAppRepositoryWithQueries(q, r.txManager))
+	})
+}
+
+func (r *AppRepository) Create(ctx context.Context, params service.CreateAppParams) (int64, error) {
+	q := queriesWithContext(ctx, r.queries)
+	id, err := q.AppCreate(ctx, sqlc.AppCreateParams{
 		ClientID:         params.ClientID,
 		ClientSecretHash: params.ClientSecretHash,
 		Name:             params.Name,
 		Type:             params.Type,
 		Status:           params.Status,
-		RedirectUris:     params.RedirectURIs,
+		RedirectUris:     params.RedirectUris,
 		CreatedAt:        params.Now,
 		UpdatedAt:        params.Now,
 	})
 	if err != nil {
-		return fmt.Errorf("app create: %w", err)
+		return 0, fmt.Errorf("app create: %w", err)
 	}
-	return nil
+	return id, nil
 }
 
 func (r *AppRepository) Get(ctx context.Context, id int64) (service.App, error) {
-	row, err := r.queries.AppGet(ctx, id)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.AppGet(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.App{}, service.ErrAppNotFound
@@ -68,14 +79,15 @@ func (r *AppRepository) Get(ctx context.Context, id int64) (service.App, error) 
 		Name:             row.Name,
 		Type:             row.Type,
 		Status:           row.Status,
-		RedirectURIs:     row.RedirectUris,
+		RedirectUris:     row.RedirectUris,
 		CreatedAt:        row.CreatedAt,
 		UpdatedAt:        row.UpdatedAt,
 	}, nil
 }
 
 func (r *AppRepository) GetByClientID(ctx context.Context, clientID string) (service.App, error) {
-	row, err := r.queries.AppGetByClientID(ctx, clientID)
+	q := queriesWithContext(ctx, r.queries)
+	row, err := q.AppGetByClientID(ctx, clientID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return service.App{}, service.ErrAppNotFound
@@ -89,14 +101,15 @@ func (r *AppRepository) GetByClientID(ctx context.Context, clientID string) (ser
 		Name:             row.Name,
 		Type:             row.Type,
 		Status:           row.Status,
-		RedirectURIs:     row.RedirectUris,
+		RedirectUris:     row.RedirectUris,
 		CreatedAt:        row.CreatedAt,
 		UpdatedAt:        row.UpdatedAt,
 	}, nil
 }
 
 func (r *AppRepository) CheckDuplicate(ctx context.Context, clientID string, excludeID int64) (bool, error) {
-	exists, err := r.queries.AppCheckDuplicate(ctx, sqlc.AppCheckDuplicateParams{
+	q := queriesWithContext(ctx, r.queries)
+	exists, err := q.AppCheckDuplicate(ctx, sqlc.AppCheckDuplicateParams{
 		ClientID:  clientID,
 		ExcludeID: excludeID,
 	})
@@ -107,7 +120,8 @@ func (r *AppRepository) CheckDuplicate(ctx context.Context, clientID string, exc
 }
 
 func (r *AppRepository) List(ctx context.Context, limit, offset int32) ([]service.App, error) {
-	rows, err := r.queries.AppList(ctx, sqlc.AppListParams{
+	q := queriesWithContext(ctx, r.queries)
+	rows, err := q.AppList(ctx, sqlc.AppListParams{
 		Limit:  limit,
 		Offset: offset,
 	})
@@ -122,7 +136,7 @@ func (r *AppRepository) List(ctx context.Context, limit, offset int32) ([]servic
 			Name:         row.Name,
 			Type:         row.Type,
 			Status:       row.Status,
-			RedirectURIs: row.RedirectUris,
+			RedirectUris: row.RedirectUris,
 			CreatedAt:    row.CreatedAt,
 			UpdatedAt:    row.UpdatedAt,
 		})
@@ -131,7 +145,8 @@ func (r *AppRepository) List(ctx context.Context, limit, offset int32) ([]servic
 }
 
 func (r *AppRepository) Count(ctx context.Context) (int64, error) {
-	total, err := r.queries.AppCount(ctx)
+	q := queriesWithContext(ctx, r.queries)
+	total, err := q.AppCount(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("app count: %w", err)
 	}
@@ -139,7 +154,8 @@ func (r *AppRepository) Count(ctx context.Context) (int64, error) {
 }
 
 func (r *AppRepository) Update(ctx context.Context, params service.UpdateAppParams) error {
-	err := r.queries.AppUpdate(ctx, sqlc.AppUpdateParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.AppUpdate(ctx, sqlc.AppUpdateParams{
 		Name:         params.Name,
 		Type:         params.Type,
 		Status:       params.Status,
@@ -154,7 +170,8 @@ func (r *AppRepository) Update(ctx context.Context, params service.UpdateAppPara
 }
 
 func (r *AppRepository) UpdateStatus(ctx context.Context, id int64, status bool, now time.Time) error {
-	err := r.queries.AppUpdateStatus(ctx, sqlc.AppUpdateStatusParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.AppUpdateStatus(ctx, sqlc.AppUpdateStatusParams{
 		Status:    status,
 		UpdatedAt: now,
 		ID:        id,
@@ -166,7 +183,8 @@ func (r *AppRepository) UpdateStatus(ctx context.Context, id int64, status bool,
 }
 
 func (r *AppRepository) UpdateSecret(ctx context.Context, id int64, secretHash []byte, now time.Time) error {
-	err := r.queries.AppUpdateSecret(ctx, sqlc.AppUpdateSecretParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.AppUpdateSecret(ctx, sqlc.AppUpdateSecretParams{
 		ClientSecretHash: secretHash,
 		UpdatedAt:        now,
 		ID:               id,
@@ -178,7 +196,8 @@ func (r *AppRepository) UpdateSecret(ctx context.Context, id int64, secretHash [
 }
 
 func (r *AppRepository) SoftDelete(ctx context.Context, id int64, now time.Time) error {
-	err := r.queries.AppSoftDelete(ctx, sqlc.AppSoftDeleteParams{
+	q := queriesWithContext(ctx, r.queries)
+	err := q.AppSoftDelete(ctx, sqlc.AppSoftDeleteParams{
 		DeletedAt: &now,
 		UpdatedAt: now,
 		ID:        id,
@@ -190,28 +209,28 @@ func (r *AppRepository) SoftDelete(ctx context.Context, id int64, now time.Time)
 }
 
 func (r *AppRepository) DisableAndRevokeSessions(ctx context.Context, id int64, now time.Time) error {
-	return r.txManager.WithinTransaction(ctx, nil, func(ctx context.Context, q *sqlc.Queries) error {
-		if err := q.AppUpdateStatus(ctx, sqlc.AppUpdateStatusParams{
+	return r.txManager.WithinTransaction(ctx, nil, func(txCtx context.Context, q *sqlc.Queries) error {
+		if err := q.AppUpdateStatus(txCtx, sqlc.AppUpdateStatusParams{
 			Status:    false,
 			UpdatedAt: now,
 			ID:        id,
 		}); err != nil {
 			return fmt.Errorf("disable app: %w", err)
 		}
-		return revokeByAppWithQueries(ctx, q, id, now)
+		return revokeByAppWithQueries(txCtx, q, id, now)
 	})
 }
 
 func (r *AppRepository) SoftDeleteAndRevokeSessions(ctx context.Context, id int64, now time.Time) error {
-	return r.txManager.WithinTransaction(ctx, nil, func(ctx context.Context, q *sqlc.Queries) error {
-		if err := q.AppSoftDelete(ctx, sqlc.AppSoftDeleteParams{
+	return r.txManager.WithinTransaction(ctx, nil, func(txCtx context.Context, q *sqlc.Queries) error {
+		if err := q.AppSoftDelete(txCtx, sqlc.AppSoftDeleteParams{
 			DeletedAt: &now,
 			UpdatedAt: now,
 			ID:        id,
 		}); err != nil {
 			return fmt.Errorf("soft delete app: %w", err)
 		}
-		return revokeByAppWithQueries(ctx, q, id, now)
+		return revokeByAppWithQueries(txCtx, q, id, now)
 	})
 }
 

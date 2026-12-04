@@ -2,14 +2,11 @@ package service
 
 import (
 	"bcdlps/ykw/internal/conf"
-	"bcdlps/ykw/internal/db"
-	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
 	"bcdlps/ykw/internal/enum"
 	"bcdlps/ykw/internal/password"
 	"bcdlps/ykw/pkg/hashutil"
 	"bcdlps/ykw/pkg/random"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -50,7 +47,7 @@ type CreateUserParams struct {
 }
 
 type UserRepository interface {
-	Tx(ctx context.Context, opts *sql.TxOptions, fn func(ctx context.Context, q *sqlc.Queries) error) error
+	WithinTx(ctx context.Context, opts *TxOptions, fn func(ctx context.Context, txRepo UserRepository) error) error
 	Create(ctx context.Context, params CreateUserParams) error
 	Get(ctx context.Context, id int64) (User, error)
 	GetByName(ctx context.Context, username string) (User, error)
@@ -71,7 +68,6 @@ type UserService struct {
 	repo             UserRepository
 	sessionRepo      SessionRepository
 	refreshTokenRepo RefreshTokenRepository
-	txManager        *db.TxManager
 	tokenSigner      HMACTokenSigner
 }
 
@@ -79,14 +75,12 @@ func NewUserService(
 	repo UserRepository,
 	sessionRepo SessionRepository,
 	refreshTokenRepo RefreshTokenRepository,
-	txManager *db.TxManager,
 	tokenSigner HMACTokenSigner,
 ) *UserService {
 	return &UserService{
 		repo:             repo,
 		sessionRepo:      sessionRepo,
 		refreshTokenRepo: refreshTokenRepo,
-		txManager:        txManager,
 		tokenSigner:      tokenSigner,
 	}
 }
@@ -145,33 +139,32 @@ func (s *UserService) Login(ctx context.Context, username, passwordStr string, a
 	refreshJTI := uuid.New()
 
 	var sessionID int64
-	err = s.sessionRepo.Tx(ctx, nil, func(txCtx context.Context, q *sqlc.Queries) error {
-		createdSessionID, err := q.SessionCreate(txCtx, sqlc.SessionCreateParams{
+	err = s.sessionRepo.WithinTx(ctx, nil, func(txCtx context.Context, txSessionRepo SessionRepository) error {
+		createdSessionID, err := txSessionRepo.Create(txCtx, CreateSessionParams{
 			Realm:        realm,
 			AppID:        appID,
 			UserID:       user.ID,
 			Identity:     sessionIdentity[:],
 			AuthMethod:   enum.SessionAuthMethodPassword,
-			Ip:           ip,
+			IP:           ip,
 			UserAgent:    userAgent,
 			LastActiveAt: &now,
 			ExpiresAt:    refreshExpiresAt,
-			CreatedAt:    now,
-			UpdatedAt:    now,
+			Now:          now,
 		})
 		if err != nil {
 			return fmt.Errorf("create session: %w", err)
 		}
 
-		if err := q.RefreshTokenCreate(txCtx, sqlc.RefreshTokenCreateParams{
+		if err := s.refreshTokenRepo.Create(txCtx, CreateRefreshTokenParams{
 			Realm:     realm,
-			AppID:     int64(appID),
+			AppID:     appID,
 			UserID:    user.ID,
 			SessionID: createdSessionID,
-			Jti:       refreshJTI[:],
+			JTI:       refreshJTI[:],
 			Identity:  refreshIdentity,
 			ExpiresAt: refreshExpiresAt,
-			CreatedAt: now,
+			Now:       now,
 		}); err != nil {
 			return fmt.Errorf("create refresh token: %w", err)
 		}

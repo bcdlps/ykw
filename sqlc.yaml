@@ -43,6 +43,11 @@ sql:
               type: AppType
           - column: app.status
             go_type: bool
+          - column: app.redirect_uris
+            go_type:
+              import: encoding/json/jsontext
+              package: jsontext
+              type: Value
           - column: app.deleted_at
             go_type:
               import: time
