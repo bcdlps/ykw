@@ -44,6 +44,16 @@ type testNestedRequest struct {
 	Items []testNestedItem `json:"items"`
 }
 
+type Pagination struct {
+	Page    int32 `query:"page" form:"page" json:"page" validate:"required,min=1"`
+	PerPage int32 `query:"per_page" form:"per_page" json:"per_page" validate:"required,oneof=10|20|50"`
+}
+
+type testNestedPaginationRequest struct {
+	Keyword    string      `query:"keyword" form:"keyword" json:"keyword"`
+	Pagination *Pagination `query:"pagination" form:"pagination" json:"pagination" validate:"required"`
+}
+
 type invalidEnumType int
 
 func TestEnumRule(t *testing.T) {
@@ -487,4 +497,88 @@ func TestBindPathAndBodyTwoSteps(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNestedPaginationBindAndValidate(t *testing.T) {
+	t.Run("BindQuery valid nested pagination", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/items?keyword=go&page=2&per_page=20", nil)
+
+		var dst testNestedPaginationRequest
+		if err := BindQuery(req, &dst); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if dst.Keyword != "go" {
+			t.Fatalf("got keyword %q, want %q", dst.Keyword, "go")
+		}
+		if dst.Pagination == nil || dst.Pagination.Page != 2 || dst.Pagination.PerPage != 20 {
+			t.Fatalf("unexpected pagination: %+v", dst.Pagination)
+		}
+	})
+
+	t.Run("BindQuery invalid per_page not in oneof", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/items?page=1&per_page=30", nil)
+
+		var dst testNestedPaginationRequest
+		err := BindQuery(req, &dst)
+		if err == nil {
+			t.Fatal("expected validation error for per_page=30, got nil")
+		}
+		if !strings.Contains(err.Error(), "per_page must be one of [10, 20, 50]") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("BindQuery page below min fails", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/items?page=0&per_page=10", nil)
+
+		var dst testNestedPaginationRequest
+		err := BindQuery(req, &dst)
+		if err == nil {
+			t.Fatal("expected validation error for page=0, got nil")
+		}
+		if !strings.Contains(err.Error(), "page must be at least 1") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("BindForm nested pagination with dotted keys", func(t *testing.T) {
+		form := url.Values{
+			"keyword":             {"auth"},
+			"pagination.page":     {"3"},
+			"pagination.per_page": {"50"},
+		}
+		req := httptest.NewRequest(http.MethodPost, "/items", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+		var dst testNestedPaginationRequest
+		if err := BindForm(req, &dst); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if dst.Pagination == nil || dst.Pagination.Page != 3 || dst.Pagination.PerPage != 50 {
+			t.Fatalf("unexpected pagination: %+v", dst.Pagination)
+		}
+	})
+
+	t.Run("BindJSON nested pagination fails when missing required fields", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/items", bytes.NewBufferString(`{
+			"keyword": "billing",
+			"pagination": {"page": 1, "per_page": 15}
+		}`))
+		req.Header.Set("Content-Type", "application/json")
+
+		var dst testNestedPaginationRequest
+		err := BindJSON(req, &dst)
+		if err == nil {
+			t.Fatal("expected error for invalid per_page in JSON, got nil")
+		}
+
+		var valErrs ValidationErrors
+		if !errors.As(err, &valErrs) {
+			t.Fatalf("expected ValidationErrors, got %T (%v)", err, err)
+		}
+		errMap := valErrs.AsMap()
+		if len(errMap["pagination.per_page"]) == 0 {
+			t.Fatalf("expected error on pagination.per_page, got map %+v", errMap)
+		}
+	})
 }

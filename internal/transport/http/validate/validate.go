@@ -183,14 +183,46 @@ func applyRule(name string, val reflect.Value, rule string) (FieldError, bool) {
 	}
 
 	if after, ok0 := strings.CutPrefix(rule, "oneof="); ok0 {
-		if unwrapped.Kind() == reflect.String {
+		items := strings.Split(after, "|")
+
+		switch unwrapped.Kind() {
+		case reflect.String:
 			s := strings.TrimSpace(unwrapped.String())
 			if s == "" {
 				return FieldError{}, true
 			}
-			allowed := strings.Split(after, "|")
-			for _, item := range allowed {
+			for _, item := range items {
 				if s == strings.TrimSpace(item) {
+					return FieldError{}, true
+				}
+			}
+			return FieldError{
+				Field:   name,
+				Rule:    "oneof",
+				Message: fmt.Sprintf("%s must be one of [%s]", name, strings.Join(items, ", ")),
+			}, false
+
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			v := unwrapped.Int()
+			if v == 0 {
+				return FieldError{}, true
+			}
+			allowed := make([]string, 0, len(items))
+			for _, item := range items {
+				trimmed := strings.TrimSpace(item)
+				if trimmed == "" {
+					continue
+				}
+				candidate, err := strconv.ParseInt(trimmed, 10, 64)
+				if err != nil {
+					return FieldError{
+						Field:   name,
+						Rule:    rule,
+						Message: fmt.Sprintf("invalid oneof rule %q on %s", rule, name),
+					}, false
+				}
+				allowed = append(allowed, strconv.FormatInt(candidate, 10))
+				if v == candidate {
 					return FieldError{}, true
 				}
 			}
@@ -199,12 +231,14 @@ func applyRule(name string, val reflect.Value, rule string) (FieldError, bool) {
 				Rule:    "oneof",
 				Message: fmt.Sprintf("%s must be one of [%s]", name, strings.Join(allowed, ", ")),
 			}, false
+
+		default:
+			return FieldError{
+				Field:   name,
+				Rule:    "oneof",
+				Message: fmt.Sprintf("oneof rule on %s requires string or int type", name),
+			}, false
 		}
-		return FieldError{
-			Field:   name,
-			Rule:    "oneof",
-			Message: fmt.Sprintf("oneof rule on %s requires string type", name),
-		}, false
 	}
 
 	return FieldError{
