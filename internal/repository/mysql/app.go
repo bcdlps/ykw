@@ -3,6 +3,7 @@ package mysql
 import (
 	"bcdlps/ykw/internal/db"
 	sqlc "bcdlps/ykw/internal/db/sqlc/mysql"
+	"bcdlps/ykw/internal/repository"
 	"bcdlps/ykw/internal/service"
 	"context"
 	"database/sql"
@@ -119,15 +120,23 @@ func (r *AppRepository) CheckDuplicate(ctx context.Context, clientID string, exc
 	return exists, nil
 }
 
-func (r *AppRepository) List(ctx context.Context, limit, offset int32) ([]service.App, error) {
+func (r *AppRepository) List(ctx context.Context, page, perPage int32) ([]service.App, int64, error) {
 	q := queriesWithContext(ctx, r.queries)
+
+	total, err := q.AppCount(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("app count: %w", err)
+	}
+
+	offset, limit := repository.Paginate(total, page, perPage)
 	rows, err := q.AppList(ctx, sqlc.AppListParams{
 		Limit:  limit,
 		Offset: offset,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("app list: %w", err)
+		return nil, 0, fmt.Errorf("app list: %w", err)
 	}
+
 	items := make([]service.App, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, service.App{
@@ -141,7 +150,8 @@ func (r *AppRepository) List(ctx context.Context, limit, offset int32) ([]servic
 			UpdatedAt:    row.UpdatedAt,
 		})
 	}
-	return items, nil
+
+	return items, total, nil
 }
 
 func (r *AppRepository) Count(ctx context.Context) (int64, error) {
@@ -191,19 +201,6 @@ func (r *AppRepository) UpdateSecret(ctx context.Context, id int64, secretHash [
 	})
 	if err != nil {
 		return fmt.Errorf("app update secret: %w", err)
-	}
-	return nil
-}
-
-func (r *AppRepository) SoftDelete(ctx context.Context, id int64, now time.Time) error {
-	q := queriesWithContext(ctx, r.queries)
-	err := q.AppSoftDelete(ctx, sqlc.AppSoftDeleteParams{
-		DeletedAt: &now,
-		UpdatedAt: now,
-		ID:        id,
-	})
-	if err != nil {
-		return fmt.Errorf("app soft delete: %w", err)
 	}
 	return nil
 }

@@ -14,11 +14,26 @@ func New(app *wire.App) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	authMW := middleware.Auth(app.HMACManager)
+	withAuth := func(h http.HandlerFunc) http.Handler {
+		return authMW(h)
+	}
 
 	mux.HandleFunc("GET /{$}", app.Health.Welcome)
 	mux.HandleFunc("GET /healthz", app.Health.Healthz)
 
-	mux.Handle("/api/users/", newUserRouter(app, authMW))
+	// User routes
+	mux.HandleFunc("POST /api/users/login", app.User.Login)
+	mux.Handle("POST /api/users/logout", withAuth(app.User.Logout))
+	mux.Handle("GET /api/users/profile", withAuth(app.User.Profile))
+
+	// App routes
+	mux.Handle("GET /api/apps", withAuth(app.App.List))
+	mux.Handle("POST /api/apps", withAuth(app.App.Create))
+	mux.Handle("GET /api/apps/{id}", withAuth(app.App.Info))
+	mux.Handle("PUT /api/apps/{id}", withAuth(app.App.Update))
+	mux.Handle("PUT /api/apps/{id}/status", withAuth(app.App.UpdateStatus))
+	mux.Handle("PUT /api/apps/{id}/secret", withAuth(app.App.UpdateSecret))
+	mux.Handle("DELETE /api/apps/{id}", withAuth(app.App.Delete))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -35,14 +50,4 @@ func New(app *wire.App) (http.Handler, error) {
 	h = middleware.Logger()(h)
 	h = middleware.RequestID()(h)
 	return corsMW(h), nil
-}
-
-func newUserRouter(app *wire.App, authMW func(http.Handler) http.Handler) http.Handler {
-	m := http.NewServeMux()
-
-	m.HandleFunc("POST /api/users/login", app.User.Login)
-	m.Handle("POST /api/users/logout", authMW(http.HandlerFunc(app.User.Logout)))
-	m.Handle("GET /api/users/profile", authMW(http.HandlerFunc(app.User.Profile)))
-
-	return m
 }

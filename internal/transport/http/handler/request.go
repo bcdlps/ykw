@@ -16,3 +16,12 @@ func getRequestMeta(r *http.Request) requestMeta {
 		UserAgent: util.UserAgent(r),
 	}
 }
+
+type Pagination struct {
+	Page    int32 `query:"page" validate:"required,min=1"`
+	PerPage int32 `query:"per_page" validate:"required,oneof=10|20|50"`
+}
+
+type IDPathParams struct {
+	ID int64 `path:"id" validate:"required,min=1"`
+}

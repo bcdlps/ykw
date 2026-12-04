@@ -22,26 +22,26 @@ func NewUserHandler(srv *service.UserService) *UserHandler {
 }
 
 type LoginReq struct {
-	Username    string      `json:"username" binding:"required,min=1,max=32"`
-	Password    string      `json:"password" binding:"required,min=6,max=18"`
-	RequestMeta requestMeta `json:"-"`
+	Username string `json:"username" validate:"required,min=1,max=32"`
+	Password string `json:"password" validate:"required,min=6,max=18"`
+	requestMeta
 }
 
 func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req LoginReq
-	if err := validate.BindAndValidateJSON(r, &req); err != nil {
+	if err := validate.BindJSON(r, &req); err != nil {
 		response.Fail(w, http.StatusBadRequest, "param invalid")
 		return
 	}
 
 	ctx := r.Context()
-	req.RequestMeta = getRequestMeta(r)
+	req.requestMeta = getRequestMeta(r)
 	result, err := h.srv.Login(
 		ctx,
 		req.Username,
 		req.Password, 0,
-		req.RequestMeta.IP,
-		req.RequestMeta.UserAgent,
+		req.requestMeta.IP,
+		req.requestMeta.UserAgent,
 	)
 	if err != nil {
 		response.Fail(w, http.StatusBadRequest, err.Error())
@@ -63,10 +63,13 @@ func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 		int(jwtCfg.RefreshTokenTTL.Seconds()),
 	)
 
-	response.OK(w)
+	response.OKData(w, result)
 }
 
 func (h *UserHandler) Logout(w http.ResponseWriter, r *http.Request) {
+	cookie := cookieutil.Cookie()
+	cookie.Delete(w, consts.CookieAccessToken)
+	cookie.Delete(w, consts.CookieRefreshToken)
 	response.OK(w)
 }
 

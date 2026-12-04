@@ -86,8 +86,8 @@ func NewUserService(
 }
 
 type LoginResult struct {
-	AccessToken  string
-	RefreshToken string
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
 }
 
 func (s *UserService) Login(ctx context.Context, username, passwordStr string, appID int64, ip, userAgent string) (LoginResult, error) {
