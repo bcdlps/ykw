@@ -126,11 +126,7 @@ func BindPath(r *http.Request, dst any) error {
 			continue
 		}
 
-		rawTag := strings.TrimSpace(field.Tag.Get("path"))
-		if rawTag == "" || rawTag == "-" {
-			continue
-		}
-		name := cleanTagName(rawTag)
+		name := resolvePathName(field)
 		if name == "" {
 			continue
 		}
@@ -145,23 +141,15 @@ func BindPath(r *http.Request, dst any) error {
 		}
 	}
 
-	return nil
+	return Struct(dst, SourcePath)
 }
 
-func BindPUTJSON(r *http.Request, dst any) error {
-	if r == nil || r.Body == nil {
-		return fmt.Errorf("request body is required")
+func resolvePathName(field reflect.StructField) string {
+	rawTag := strings.TrimSpace(field.Tag.Get("path"))
+	if rawTag == "" || rawTag == "-" {
+		return ""
 	}
-	if _, err := ensureStructPtr(dst); err != nil {
-		return err
-	}
-	if err := json.UnmarshalRead(r.Body, dst, jsonutil.UnmarshalOptions()); err != nil {
-		return fmt.Errorf("invalid JSON payload: %w", err)
-	}
-	if err := BindPath(r, dst); err != nil {
-		return err
-	}
-	return Struct(dst, SourceJSON)
+	return cleanTagName(rawTag)
 }
 
 func resolveParamName(field reflect.StructField, tagKey string, src Source) string {

@@ -16,10 +16,8 @@ type testAppRequest struct {
 	AppType enum.AppType `json:"app_type" form:"app_type" validate:"required,enum"`
 }
 
-type testUpdateAppRequest struct {
-	ID      string       `path:"id" json:"-" validate:"required,uuid"`
-	Name    string       `json:"name" validate:"required,min=2,max=64"`
-	AppType enum.AppType `json:"app_type" validate:"required,enum"`
+type testPathIDRequest struct {
+	ID string `path:"id" validate:"required,uuid"`
 }
 
 type testListAppsQuery struct {
@@ -238,7 +236,7 @@ func TestUnknownRuleReturnsError(t *testing.T) {
 	}
 }
 
-func TestBindAndValidateFormWithTextUnmarshaler(t *testing.T) {
+func TestBindFormWithTextUnmarshaler(t *testing.T) {
 	tests := []struct {
 		name        string
 		formValues  url.Values
@@ -301,7 +299,7 @@ func TestBindAndValidateFormWithTextUnmarshaler(t *testing.T) {
 	}
 }
 
-func TestBindAndValidateJSON(t *testing.T) {
+func TestBindJSON(t *testing.T) {
 	tests := []struct {
 		name        string
 		rawJSON     string
@@ -361,7 +359,7 @@ func TestBindAndValidateJSON(t *testing.T) {
 	}
 }
 
-func TestBindAndValidateQuery(t *testing.T) {
+func TestBindQuery(t *testing.T) {
 	tests := []struct {
 		name        string
 		target      string
@@ -416,7 +414,7 @@ func TestBindAndValidateQuery(t *testing.T) {
 	}
 }
 
-func TestBindAndValidatePUTJSONWithPathValue(t *testing.T) {
+func TestBindPathAndBodyTwoSteps(t *testing.T) {
 	validID := "550e8400-e29b-41d4-a716-446655440000"
 
 	tests := []struct {
@@ -433,14 +431,14 @@ func TestBindAndValidatePUTJSONWithPathValue(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "invalid path UUID fails validation",
+			name:    "invalid path UUID fails on BindPath",
 			pathID:  "not-a-uuid",
 			rawJSON: `{"name":"updated-app","app_type":"confidential"}`,
 			wantErr: true,
 			errSub:  "id must be a valid uuid",
 		},
 		{
-			name:    "missing path ID fails required",
+			name:    "missing path ID fails required on BindPath",
 			pathID:  "",
 			rawJSON: `{"name":"updated-app","app_type":"confidential"}`,
 			wantErr: true,
@@ -456,8 +454,19 @@ func TestBindAndValidatePUTJSONWithPathValue(t *testing.T) {
 				req.SetPathValue("id", tc.pathID)
 			}
 
-			var dst testUpdateAppRequest
-			err := BindPUTJSON(req, &dst)
+			var pathReq testPathIDRequest
+			if err := BindPath(req, &pathReq); err != nil {
+				if !tc.wantErr {
+					t.Fatalf("unexpected BindPath error: %v", err)
+				}
+				if !strings.Contains(err.Error(), tc.errSub) {
+					t.Fatalf("expected error %q to contain %q", err.Error(), tc.errSub)
+				}
+				return
+			}
+
+			var bodyReq testAppRequest
+			err := BindJSON(req, &bodyReq)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil", tc.errSub)
@@ -468,10 +477,13 @@ func TestBindAndValidatePUTJSONWithPathValue(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+				t.Fatalf("unexpected BindJSON error: %v", err)
 			}
-			if dst.ID != tc.pathID {
-				t.Fatalf("got ID %q, want %q", dst.ID, tc.pathID)
+			if pathReq.ID != tc.pathID {
+				t.Fatalf("got ID %q, want %q", pathReq.ID, tc.pathID)
+			}
+			if bodyReq.Name != "updated-app" {
+				t.Fatalf("got Name %q, want %q", bodyReq.Name, "updated-app")
 			}
 		})
 	}
