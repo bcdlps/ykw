@@ -3,6 +3,7 @@ package validate
 import (
 	"bcdlps/ykw/internal/enum"
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,6 +30,20 @@ type testListAppsQuery struct {
 type testUUIDStruct struct {
 	RequiredID string  `json:"required_id" validate:"required,uuid"`
 	OptionalID *string `json:"optional_id" validate:"uuid"`
+}
+
+type testNestedItem struct {
+	Code string `json:"code" validate:"required,oneof=READ|WRITE|ADMIN"`
+}
+
+type testNestedMeta struct {
+	Score float64 `json:"score" validate:"min=0,max=100"`
+}
+
+type testNestedRequest struct {
+	Title string           `json:"title" validate:"required,min=2"`
+	Meta  *testNestedMeta  `json:"meta"`
+	Items []testNestedItem `json:"items"`
 }
 
 type invalidEnumType int
@@ -173,6 +188,56 @@ func TestUUIDRule(t *testing.T) {
 	}
 }
 
+func TestStructuredValidationErrorsAndNestedFields(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/nested", bytes.NewBufferString(`{
+		"title": "a",
+		"meta": {"score": 150},
+		"items": [
+			{"code": "READ"},
+			{"code": "INVALID"}
+		]
+	}`))
+
+	var dst testNestedRequest
+	err := BindJSON(req, &dst)
+	if err == nil {
+		t.Fatal("expected validation errors, got nil")
+	}
+
+	var valErrs ValidationErrors
+	if !errors.As(err, &valErrs) {
+		t.Fatalf("expected ValidationErrors via errors.As, got %T (%v)", err, err)
+	}
+
+	errMap := valErrs.AsMap()
+	if len(errMap["title"]) == 0 {
+		t.Fatalf("expected error on field title, got map %+v", errMap)
+	}
+	if len(errMap["meta.score"]) == 0 {
+		t.Fatalf("expected error on nested field meta.score, got map %+v", errMap)
+	}
+	if len(errMap["items[1].code"]) == 0 {
+		t.Fatalf("expected error on slice item items[1].code, got map %+v", errMap)
+	}
+	if len(errMap["items[0].code"]) != 0 {
+		t.Fatalf("did not expect error on valid item items[0].code, got %+v", errMap["items[0].code"])
+	}
+}
+
+func TestUnknownRuleReturnsError(t *testing.T) {
+	type badRuleStruct struct {
+		Name string `json:"name" validate:"nonexistent_rule"`
+	}
+
+	err := Struct(&badRuleStruct{Name: "abc"}, SourceJSON)
+	if err == nil {
+		t.Fatal("expected error for unknown validation rule, got nil")
+	}
+	if !strings.Contains(err.Error(), "unknown validation rule") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestBindAndValidateFormWithTextUnmarshaler(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -216,7 +281,7 @@ func TestBindAndValidateFormWithTextUnmarshaler(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 			var dst testAppRequest
-			err := BindAndValidateForm(req, &dst)
+			err := BindForm(req, &dst)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil", tc.errSub)
@@ -276,7 +341,7 @@ func TestBindAndValidateJSON(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 
 			var dst testAppRequest
-			err := BindAndValidateJSON(req, &dst)
+			err := BindJSON(req, &dst)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil", tc.errSub)
@@ -331,7 +396,7 @@ func TestBindAndValidateQuery(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
 
 			var dst testListAppsQuery
-			err := BindAndValidateQuery(req, &dst)
+			err := BindQuery(req, &dst)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil", tc.errSub)
@@ -392,7 +457,7 @@ func TestBindAndValidatePUTJSONWithPathValue(t *testing.T) {
 			}
 
 			var dst testUpdateAppRequest
-			err := BindAndValidatePUTJSON(req, &dst)
+			err := BindPUTJSON(req, &dst)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error containing %q, got nil", tc.errSub)

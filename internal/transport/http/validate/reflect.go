@@ -35,7 +35,7 @@ func setFieldFromString(fv reflect.Value, raw string) error {
 			return err
 		}
 		fv.SetInt(n)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		n, err := strconv.ParseUint(raw, 10, fv.Type().Bits())
 		if err != nil {
 			return err
@@ -84,16 +84,18 @@ func isZeroOrEmpty(val reflect.Value) bool {
 	}
 }
 
-func measureValue(val reflect.Value) (int64, bool) {
+func measureValue(val reflect.Value) (float64, bool) {
 	switch val.Kind() {
 	case reflect.String:
-		return int64(utf8.RuneCountInString(strings.TrimSpace(val.String()))), true
+		return float64(utf8.RuneCountInString(strings.TrimSpace(val.String()))), true
 	case reflect.Slice, reflect.Map, reflect.Array:
-		return int64(val.Len()), true
+		return float64(val.Len()), true
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return val.Int(), true
+		return float64(val.Int()), true
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return int64(val.Uint()), true
+		return float64(val.Uint()), true
+	case reflect.Float32, reflect.Float64:
+		return val.Float(), true
 	default:
 		return 0, false
 	}

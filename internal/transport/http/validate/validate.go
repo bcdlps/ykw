@@ -17,19 +17,46 @@ const (
 )
 
 func Struct(v any, src Source) error {
-	rv := reflect.ValueOf(v)
-	if rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return nil
-		}
-		rv = rv.Elem()
-	}
-	if rv.Kind() != reflect.Struct {
+	if v == nil {
 		return nil
 	}
+	var errs ValidationErrors
+	validateValue("", reflect.ValueOf(v), src, &errs)
+	if len(errs) > 0 {
+		return errs
+	}
+	return nil
+}
 
-	rt := rv.Type()
-	var problems []string
+func joinFieldPath(prefix, name string) string {
+	if prefix == "" {
+		return name
+	}
+	if name == "" {
+		return prefix
+	}
+	return prefix + "." + name
+}
+
+func validateValue(prefix string, rv reflect.Value, src Source, errs *ValidationErrors) {
+	unwrapped, ok := unwrapValue(rv)
+	if !ok {
+		return
+	}
+
+	switch unwrapped.Kind() {
+	case reflect.Struct:
+		validateStruct(prefix, unwrapped, src, errs)
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < unwrapped.Len(); i++ {
+			elemPath := fmt.Sprintf("%s[%d]", prefix, i)
+			validateValue(elemPath, unwrapped.Index(i), src, errs)
+		}
+	}
+}
+
+func validateStruct(prefix string, sv reflect.Value, src Source, errs *ValidationErrors) {
+	rt := sv.Type()
 
 	for i := 0; i < rt.NumField(); i++ {
 		field := rt.Field(i)
@@ -37,29 +64,25 @@ func Struct(v any, src Source) error {
 			continue
 		}
 
+		fv := sv.Field(i)
+		fieldName := resolveFieldName(field, src)
+		fullPath := joinFieldPath(prefix, fieldName)
+
 		tag := strings.TrimSpace(field.Tag.Get("validate"))
-		if tag == "" || tag == "-" {
-			continue
-		}
-
-		name := resolveFieldName(field, src)
-		val := rv.Field(i)
-
-		for _, rule := range strings.Split(tag, ",") {
-			rule = strings.TrimSpace(rule)
-			if rule == "" {
-				continue
-			}
-			if err := applyRule(name, val, rule); err != nil {
-				problems = append(problems, err.Error())
+		if tag != "" && tag != "-" {
+			for rule := range strings.SplitSeq(tag, ",") {
+				rule = strings.TrimSpace(rule)
+				if rule == "" {
+					continue
+				}
+				if fe, ok := applyRule(fullPath, fv, rule); !ok {
+					*errs = append(*errs, fe)
+				}
 			}
 		}
-	}
 
-	if len(problems) > 0 {
-		return fmt.Errorf("validation failed: %s", strings.Join(problems, "; "))
+		validateValue(fullPath, fv, src, errs)
 	}
-	return nil
 }
 
 func resolveFieldName(field reflect.StructField, src Source) string {
@@ -96,12 +119,16 @@ func resolveFieldName(field reflect.StructField, src Source) string {
 	return field.Name
 }
 
-func applyRule(name string, val reflect.Value, rule string) error {
+func applyRule(name string, val reflect.Value, rule string) (FieldError, bool) {
 	if rule == "required" {
 		if isZeroOrEmpty(val) {
-			return fmt.Errorf("%s is required", name)
+			return FieldError{
+				Field:   name,
+				Rule:    "required",
+				Message: fmt.Sprintf("%s is required", name),
+			}, false
 		}
-		return nil
+		return FieldError{}, true
 	}
 
 	if rule == "enum" {
@@ -114,75 +141,112 @@ func applyRule(name string, val reflect.Value, rule string) error {
 
 	unwrapped, ok := unwrapValue(val)
 	if !ok {
-		return nil
+		return FieldError{}, true
 	}
 
 	if after, ok0 := strings.CutPrefix(rule, "min="); ok0 {
-		minVal, err := strconv.ParseInt(after, 10, 64)
+		minVal, err := strconv.ParseFloat(strings.TrimSpace(after), 64)
 		if err != nil {
-			return nil
+			return FieldError{
+				Field:   name,
+				Rule:    rule,
+				Message: fmt.Sprintf("invalid min rule %q on %s", rule, name),
+			}, false
 		}
 		if n, measurable := measureValue(unwrapped); measurable && n < minVal {
-			return fmt.Errorf("%s must be at least %d", name, minVal)
+			return FieldError{
+				Field:   name,
+				Rule:    "min",
+				Message: fmt.Sprintf("%s must be at least %v", name, minVal),
+			}, false
 		}
-		return nil
+		return FieldError{}, true
 	}
 
 	if after, ok0 := strings.CutPrefix(rule, "max="); ok0 {
-		maxVal, err := strconv.ParseInt(after, 10, 64)
+		maxVal, err := strconv.ParseFloat(strings.TrimSpace(after), 64)
 		if err != nil {
-			return nil
+			return FieldError{
+				Field:   name,
+				Rule:    rule,
+				Message: fmt.Sprintf("invalid max rule %q on %s", rule, name),
+			}, false
 		}
 		if n, measurable := measureValue(unwrapped); measurable && n > maxVal {
-			return fmt.Errorf("%s must be at most %d", name, maxVal)
+			return FieldError{
+				Field:   name,
+				Rule:    "max",
+				Message: fmt.Sprintf("%s must be at most %v", name, maxVal),
+			}, false
 		}
-		return nil
+		return FieldError{}, true
 	}
 
 	if after, ok0 := strings.CutPrefix(rule, "oneof="); ok0 {
 		if unwrapped.Kind() == reflect.String {
 			s := strings.TrimSpace(unwrapped.String())
 			if s == "" {
-				return nil
+				return FieldError{}, true
 			}
 			allowed := strings.Split(after, "|")
 			for _, item := range allowed {
 				if s == strings.TrimSpace(item) {
-					return nil
+					return FieldError{}, true
 				}
 			}
-			return fmt.Errorf("%s must be one of [%s]", name, strings.Join(allowed, ", "))
+			return FieldError{
+				Field:   name,
+				Rule:    "oneof",
+				Message: fmt.Sprintf("%s must be one of [%s]", name, strings.Join(allowed, ", ")),
+			}, false
 		}
+		return FieldError{
+			Field:   name,
+			Rule:    "oneof",
+			Message: fmt.Sprintf("oneof rule on %s requires string type", name),
+		}, false
 	}
 
-	return nil
+	return FieldError{
+		Field:   name,
+		Rule:    rule,
+		Message: fmt.Sprintf("unknown validation rule %q on %s", rule, name),
+	}, false
 }
 
-func applyUUIDRule(name string, val reflect.Value) error {
+func applyUUIDRule(name string, val reflect.Value) (FieldError, bool) {
 	if !val.IsValid() {
-		return nil
+		return FieldError{}, true
 	}
 	s, ok := extractNonEmptyUUIDString(val.Interface())
 	if !ok {
-		return nil
+		return FieldError{}, true
 	}
 	if !uuidPattern.MatchString(s) {
-		return fmt.Errorf("%s must be a valid uuid", name)
+		return FieldError{
+			Field:   name,
+			Rule:    "uuid",
+			Message: fmt.Sprintf("%s must be a valid uuid", name),
+		}, false
 	}
-	return nil
+	return FieldError{}, true
 }
 
-func applyEnumRule(name string, val reflect.Value) error {
+func applyEnumRule(name string, val reflect.Value) (FieldError, bool) {
 	unwrapped, ok := unwrapValue(val)
 	if !ok {
-		return nil
+		return FieldError{}, true
 	}
 	if unwrapped.CanInterface() {
 		if v, ok := unwrapped.Interface().(interface{ Valid() bool }); ok {
 			if !v.Valid() {
-				return fmt.Errorf("%s is not a valid enum value", name)
+				return FieldError{
+					Field:   name,
+					Rule:    "enum",
+					Message: fmt.Sprintf("%s is not a valid enum value", name),
+				}, false
 			}
-			return nil
+			return FieldError{}, true
 		}
 	}
 	if unwrapped.CanAddr() {
@@ -190,11 +254,19 @@ func applyEnumRule(name string, val reflect.Value) error {
 		if ptr.CanInterface() {
 			if v, ok := ptr.Interface().(interface{ Valid() bool }); ok {
 				if !v.Valid() {
-					return fmt.Errorf("%s is not a valid enum value", name)
+					return FieldError{
+						Field:   name,
+						Rule:    "enum",
+						Message: fmt.Sprintf("%s is not a valid enum value", name),
+					}, false
 				}
-				return nil
+				return FieldError{}, true
 			}
 		}
 	}
-	return fmt.Errorf("%s does not implement Valid() bool", name)
+	return FieldError{
+		Field:   name,
+		Rule:    "enum",
+		Message: fmt.Sprintf("%s does not implement Valid() bool", name),
+	}, false
 }

@@ -17,7 +17,7 @@ func ensureStructPtr(dst any) (reflect.Value, error) {
 	return rv.Elem(), nil
 }
 
-func BindAndValidateForm(r *http.Request, dst any) error {
+func BindForm(r *http.Request, dst any) error {
 	if r == nil {
 		return fmt.Errorf("request is required")
 	}
@@ -57,7 +57,7 @@ func BindAndValidateForm(r *http.Request, dst any) error {
 	return Struct(dst, SourceForm)
 }
 
-func BindAndValidateJSON(r *http.Request, dst any) error {
+func BindJSON(r *http.Request, dst any) error {
 	if r == nil || r.Body == nil {
 		return fmt.Errorf("request body is required")
 	}
@@ -70,7 +70,7 @@ func BindAndValidateJSON(r *http.Request, dst any) error {
 	return Struct(dst, SourceJSON)
 }
 
-func BindAndValidateQuery(r *http.Request, dst any) error {
+func BindQuery(r *http.Request, dst any) error {
 	if r == nil || r.URL == nil {
 		return fmt.Errorf("request is required")
 	}
@@ -108,7 +108,7 @@ func BindAndValidateQuery(r *http.Request, dst any) error {
 	return Struct(dst, SourceQuery)
 }
 
-func BindPathValues(r *http.Request, dst any) error {
+func BindPath(r *http.Request, dst any) error {
 	if r == nil {
 		return fmt.Errorf("request is required")
 	}
@@ -148,11 +148,17 @@ func BindPathValues(r *http.Request, dst any) error {
 	return nil
 }
 
-func BindAndValidatePUTJSON(r *http.Request, dst any) error {
-	if err := BindAndValidateJSON(r, dst); err != nil {
+func BindPUTJSON(r *http.Request, dst any) error {
+	if r == nil || r.Body == nil {
+		return fmt.Errorf("request body is required")
+	}
+	if _, err := ensureStructPtr(dst); err != nil {
 		return err
 	}
-	if err := BindPathValues(r, dst); err != nil {
+	if err := json.UnmarshalRead(r.Body, dst, jsonutil.UnmarshalOptions()); err != nil {
+		return fmt.Errorf("invalid JSON payload: %w", err)
+	}
+	if err := BindPath(r, dst); err != nil {
 		return err
 	}
 	return Struct(dst, SourceJSON)
