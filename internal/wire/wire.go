@@ -25,14 +25,14 @@ type App struct {
 	Session      *handler.SessionHandler
 	RefreshToken *handler.RefreshTokenHandler
 
-	HMACManager *jwt.HMACManager
+	HMACManager *jwt.HMACSinger
 
 	SessionService *service.SessionService
 }
 
-func provideAsymmetricJWTManager(keyProvider jwt.KeyProvider) *jwt.Manager {
+func provideAsymmetricJWT(keyProvider jwt.KeyProvider) *jwt.AsymmetricSinger {
 	cfg := conf.Get().JWT
-	return jwt.New(
+	return jwt.NewAsymmetricSinger(
 		keyProvider,
 		jwt.WithIssuer(cfg.Issuer),
 		jwt.WithAudience(cfg.Audience),
@@ -43,9 +43,9 @@ func provideAsymmetricJWTManager(keyProvider jwt.KeyProvider) *jwt.Manager {
 	)
 }
 
-func provideHMACManager() *jwt.HMACManager {
+func provideHMACJWT() *jwt.HMACSinger {
 	cfg := conf.Get().JWT
-	return jwt.NewHMACManager(
+	return jwt.NewHMACSinger(
 		jwt.WithHMACSigningSecret(cfg.SigningSecret),
 		jwt.WithHMACVerifySecrets(cfg.SigningSecret),
 		jwt.WithHMACIssuer(cfg.Issuer),
@@ -58,8 +58,8 @@ func provideHMACManager() *jwt.HMACManager {
 }
 
 var jwtProviderSet = wire.NewSet(
-	provideHMACManager,
-	wire.Bind(new(service.HMACTokenSigner), new(*jwt.HMACManager)),
+	provideHMACJWT,
+	wire.Bind(new(service.HMACJWTSinger), new(*jwt.HMACSinger)),
 )
 
 var appProviderSet = wire.NewSet(

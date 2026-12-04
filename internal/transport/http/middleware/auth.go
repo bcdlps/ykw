@@ -10,7 +10,7 @@ import (
 	"net/http"
 )
 
-func Auth(hmacManager *jwt.HMACManager, sessionSrv *service.SessionService) func(http.Handler) http.Handler {
+func Auth(hmacSinger *jwt.HMACSinger, sessionSrv *service.SessionService) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			accessTokenCookie, err := cookieutil.Cookie().Get(r, consts.CookieAccessToken)
@@ -19,7 +19,7 @@ func Auth(hmacManager *jwt.HMACManager, sessionSrv *service.SessionService) func
 				return
 			}
 
-			claims, err := hmacManager.Parse(accessTokenCookie, util.ClientIP(r), util.UserAgent(r))
+			claims, err := hmacSinger.Parse(accessTokenCookie, util.ClientIP(r), util.UserAgent(r))
 			if err != nil {
 				response.Unauthorized(w, err.Error())
 				return
@@ -28,7 +28,7 @@ func Auth(hmacManager *jwt.HMACManager, sessionSrv *service.SessionService) func
 			ctx := r.Context()
 			ctx = WithAppID(ctx, claims.AppID)
 			ctx = WithUserUUID(ctx, claims.Subject)
-			ctx = WithSessionID(ctx, claims.SessionID)
+			ctx = WithSessionIdentity(ctx, claims.SessionID)
 
 			sessionSrv.Touch(ctx, claims.SessionID[:])
 

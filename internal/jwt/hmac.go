@@ -10,7 +10,7 @@ import (
 	jwtlib "github.com/lestrrat-go/jwx/v4/jwt"
 )
 
-type HMACManager struct {
+type HMACSinger struct {
 	signingSecret      []byte
 	verifySecret       []byte
 	issuer             string
@@ -21,46 +21,46 @@ type HMACManager struct {
 	enforceFingerprint bool
 }
 
-type HMACOption func(*HMACManager)
+type HMACOption func(*HMACSinger)
 
 func WithHMACSigningSecret(secret string) HMACOption {
-	return func(m *HMACManager) {
+	return func(m *HMACSinger) {
 		m.signingSecret = []byte(secret)
 	}
 }
 
 func WithHMACVerifySecrets(secret string) HMACOption {
-	return func(m *HMACManager) {
+	return func(m *HMACSinger) {
 		m.verifySecret = []byte(secret)
 	}
 }
 
 func WithHMACIssuer(issuer string) HMACOption {
-	return func(m *HMACManager) { m.issuer = issuer }
+	return func(m *HMACSinger) { m.issuer = issuer }
 }
 
 func WithHMACAudience(aud string) HMACOption {
-	return func(m *HMACManager) { m.audience = aud }
+	return func(m *HMACSinger) { m.audience = aud }
 }
 
 func WithHMACLeeway(d time.Duration) HMACOption {
-	return func(m *HMACManager) { m.leeway = d }
+	return func(m *HMACSinger) { m.leeway = d }
 }
 
 func WithHMACAccessTokenTTL(d time.Duration) HMACOption {
-	return func(m *HMACManager) { m.accessTokenTTL = d }
+	return func(m *HMACSinger) { m.accessTokenTTL = d }
 }
 
 func WithHMACFingerprintSecret(secret string) HMACOption {
-	return func(m *HMACManager) { m.fingerprintSecret = secret }
+	return func(m *HMACSinger) { m.fingerprintSecret = secret }
 }
 
 func WithHMACEnforceFingerprint(enforce bool) HMACOption {
-	return func(m *HMACManager) { m.enforceFingerprint = enforce }
+	return func(m *HMACSinger) { m.enforceFingerprint = enforce }
 }
 
-func NewHMACManager(opts ...HMACOption) *HMACManager {
-	m := &HMACManager{}
+func NewHMACSinger(opts ...HMACOption) *HMACSinger {
+	m := &HMACSinger{}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(m)
@@ -69,9 +69,9 @@ func NewHMACManager(opts ...HMACOption) *HMACManager {
 	return m
 }
 
-func (m *HMACManager) SignAccessToken(
+func (m *HMACSinger) Sign(
 	userUUID []byte,
-	sessionID uuid.UUID,
+	sessionIdentity uuid.UUID,
 	appID int64,
 	ip, userAgent string,
 ) (string, error) {
@@ -95,7 +95,7 @@ func (m *HMACManager) SignAccessToken(
 		IssuedAt(now).
 		Expiration(now.Add(m.accessTokenTTL)).
 		Claim("app_id", appID).
-		Claim("sid", sessionID.String()).
+		Claim("sid", sessionIdentity.String()).
 		Claim("fp", fp).
 		Issuer(m.issuer).
 		Audience([]string{m.audience})
@@ -113,7 +113,7 @@ func (m *HMACManager) SignAccessToken(
 	return string(signed), nil
 }
 
-func (m *HMACManager) Parse(
+func (m *HMACSinger) Parse(
 	tokenString string,
 	currentIP, currentUserAgent string,
 ) (*Claims, error) {

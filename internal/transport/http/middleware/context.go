@@ -8,7 +8,7 @@ import (
 
 type appIDKey struct{}
 type userIDKey struct{}
-type sessionIDKey struct{}
+type sessionIdentityKey struct{}
 
 func WithAppID(ctx context.Context, appID int64) context.Context {
 	return context.WithValue(ctx, appIDKey{}, appID)
@@ -28,11 +28,11 @@ func UserUUIDFromContext(ctx context.Context) (uuid.UUID, bool) {
 	return userUUID, ok
 }
 
-func WithSessionID(ctx context.Context, sessionID uuid.UUID) context.Context {
-	return context.WithValue(ctx, sessionIDKey{}, sessionID)
+func WithSessionIdentity(ctx context.Context, sessionIdentity uuid.UUID) context.Context {
+	return context.WithValue(ctx, sessionIdentityKey{}, sessionIdentity)
 }
 
-func SessionIDFromContext(ctx context.Context) (uuid.UUID, bool) {
-	sid, ok := ctx.Value(sessionIDKey{}).(uuid.UUID)
+func SessionIdentityFromContext(ctx context.Context) (uuid.UUID, bool) {
+	sid, ok := ctx.Value(sessionIdentityKey{}).(uuid.UUID)
 	return sid, ok
 }

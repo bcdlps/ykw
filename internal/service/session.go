@@ -53,7 +53,7 @@ type SessionRepository interface {
 	GetByIdentity(ctx context.Context, identity []byte) (Session, error)
 	GetActiveByUserRealmApp(ctx context.Context, userID int64, realm enum.Realm, appID int64, now time.Time) (Session, error)
 	ListByUserRealm(ctx context.Context, userID int64, realm enum.Realm, now time.Time) ([]Session, error)
-	Touch(ctx context.Context, identify []byte, now time.Time) error
+	Touch(ctx context.Context, identity []byte, now time.Time) error
 	RevokeByID(ctx context.Context, id int64, now time.Time) error
 	RevokeByIdentity(ctx context.Context, identity []byte, now time.Time) error
 	RevokeByUserRealmApp(ctx context.Context, userID int64, realm enum.Realm, appID int64, now time.Time) error
@@ -84,16 +84,13 @@ func (s *SessionService) Touch(ctx context.Context, identity []byte) {
 		return
 	}
 
-	t := time.Now()
-
-	identityBytes := make([]byte, len(identity))
-	copy(identityBytes, identity)
+	now := time.Now()
 
 	go func() {
 		bgCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 
-		if err := s.repo.Touch(bgCtx, identityBytes, t); err != nil {
+		if err := s.repo.Touch(bgCtx, identity, now); err != nil {
 			slog.Error("[Session Touch] touch failed", "err", err)
 
 			if err := s.rds.Del(bgCtx, cacheKey); err != nil {

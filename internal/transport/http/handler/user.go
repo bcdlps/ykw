@@ -76,16 +76,16 @@ func (h *UserHandler) Logout(w http.ResponseWriter, r *http.Request) {
 func (h *UserHandler) Profile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	appID, _ := middleware.AppIDFromContext(ctx)
-	sessionID, _ := middleware.SessionIDFromContext(ctx)
+	sessionID, _ := middleware.SessionIdentityFromContext(ctx)
 	userUUID, _ := middleware.UserUUIDFromContext(ctx)
 
 	response.OKData(w, struct {
-		AppID     int64     `json:"app_id"`
-		SessionID uuid.UUID `json:"session_id"`
-		UserUUID  uuid.UUID `json:"user_uuid"`
+		AppID           int64     `json:"app_id"`
+		SessionIdentity uuid.UUID `json:"session_identity"`
+		UserUUID        uuid.UUID `json:"user_uuid"`
 	}{
-		AppID:     appID,
-		SessionID: sessionID,
-		UserUUID:  userUUID,
+		AppID:           appID,
+		SessionIdentity: sessionID,
+		UserUUID:        userUUID,
 	})
 }

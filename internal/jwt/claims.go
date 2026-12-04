@@ -11,10 +11,10 @@ import (
 type Claims struct {
 	jwtlib.Token
 
-	JWTID       string
-	Subject     uuid.UUID
+	JTI         string
+	Subject     uuid.UUID // user.uuid
 	AppID       int64
-	SessionID   uuid.UUID
+	SessionID   uuid.UUID // session.identity
 	Fingerprint string
 }
 
@@ -65,7 +65,7 @@ func ParseClaims(token jwtlib.Token) (*Claims, error) {
 
 	return &Claims{
 		Token:       token,
-		JWTID:       jti,
+		JTI:         jti,
 		Subject:     sub,
 		AppID:       appID,
 		SessionID:   sid,

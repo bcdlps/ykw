@@ -68,14 +68,14 @@ type UserService struct {
 	repo             UserRepository
 	sessionRepo      SessionRepository
 	refreshTokenRepo RefreshTokenRepository
-	tokenSigner      HMACTokenSigner
+	tokenSigner      HMACJWTSinger
 }
 
 func NewUserService(
 	repo UserRepository,
 	sessionRepo SessionRepository,
 	refreshTokenRepo RefreshTokenRepository,
-	tokenSigner HMACTokenSigner,
+	tokenSigner HMACJWTSinger,
 ) *UserService {
 	return &UserService{
 		repo:             repo,
@@ -177,7 +177,7 @@ func (s *UserService) Login(ctx context.Context, username, passwordStr string, a
 		return LoginResult{}, err
 	}
 
-	accessToken, err := s.tokenSigner.SignAccessToken(user.UUID, sessionIdentity, appID, ip, userAgent)
+	accessToken, err := s.tokenSigner.Sign(user.UUID, sessionIdentity, appID, ip, userAgent)
 	if err != nil {
 		slog.Error("[User Login] sign access token failed", "user_id", user.ID, "session_id", sessionID, "err", err)
 		return LoginResult{}, fmt.Errorf("sign access token: %w", err)

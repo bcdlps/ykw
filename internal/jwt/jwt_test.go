@@ -41,13 +41,13 @@ func mustGenerateECDSAKey(t *testing.T) *ecdsa.PrivateKey {
 	return key
 }
 
-func newTestManager(t *testing.T, priv *rsa.PrivateKey, enforceFP bool) (*Manager, int64, uuid.UUID) {
+func newTestAsymmetricSinger(t *testing.T, priv *rsa.PrivateKey, enforceFP bool) (*AsymmetricSinger, int64, uuid.UUID) {
 	t.Helper()
 	appID := int64(1001)
 	kid := uuid.New()
 	provider := NewMemoryKeyProvider(appID, kid, priv)
 
-	mgr := New(
+	mgr := NewAsymmetricSinger(
 		provider,
 		WithIssuer("ykw-auth"),
 		WithAudience("ykw-api"),
@@ -59,8 +59,8 @@ func newTestManager(t *testing.T, priv *rsa.PrivateKey, enforceFP bool) (*Manage
 	return mgr, appID, kid
 }
 
-func newTestHMACManager(enforceFP bool) *HMACManager {
-	return NewHMACManager(
+func newTestHMACSinger(enforceFP bool) *HMACSinger {
+	return NewHMACSinger(
 		WithHMACSigningSecret(testHMACSecretPrimary),
 		WithHMACVerifySecrets(testHMACSecretOld),
 		WithHMACIssuer("ykw-auth"),
@@ -98,12 +98,12 @@ func TestPublicKeyToJWK(t *testing.T) {
 func TestSignAndParseAccessToken(t *testing.T) {
 	ctx := context.Background()
 	priv := mustGenerateRSAKey(t)
-	mgr, appID, _ := newTestManager(t, priv, true)
+	mgr, appID, _ := newTestAsymmetricSinger(t, priv, true)
 
 	userUUID := uuid.New()
 	sessionID := uuid.New()
 
-	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], sessionID, appID, "192.168.1.25:54321", "Mozilla/5.0 Test")
+	tokenStr, err := mgr.Sign(ctx, userUUID[:], sessionID, appID, "192.168.1.25:54321", "Mozilla/5.0 Test")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestSignAndParseAccessToken(t *testing.T) {
 	if claims.Subject != userUUID {
 		t.Fatalf("expected Subject %s, got %s", userUUID.String(), claims.Subject)
 	}
-	if claims.JWTID == "" {
+	if claims.JTI == "" {
 		t.Fatal("expected non-empty JWTID")
 	}
 	if claims.ExpiresAt().Before(time.Now().UTC()) {
@@ -142,7 +142,7 @@ func TestSignWithECDSAKey(t *testing.T) {
 	kid := uuid.New()
 	provider := NewMemoryKeyProvider(appID, kid, ecPriv)
 
-	mgr := New(
+	mgr := NewAsymmetricSinger(
 		provider,
 		WithIssuer("ykw-auth"),
 		WithAudience("ykw-api"),
@@ -151,7 +151,7 @@ func TestSignWithECDSAKey(t *testing.T) {
 	)
 
 	userUUID := uuid.New()
-	tokenStr, err := mgr.SignAccessToken(ctx, userUUID[:], uuid.New(), appID, "10.0.0.5", "Go-http-client/1.1")
+	tokenStr, err := mgr.Sign(ctx, userUUID[:], uuid.New(), appID, "10.0.0.5", "Go-http-client/1.1")
 	if err != nil {
 		t.Fatalf("SignAccessToken with ECDSA failed: %v", err)
 	}
@@ -169,13 +169,13 @@ func TestSignWithECDSAKey(t *testing.T) {
 }
 
 func TestHMACSignAndParseWithRotation(t *testing.T) {
-	mgr := newTestHMACManager(true)
+	mgr := newTestHMACSinger(true)
 
 	userUUID := uuid.New()
 	sessionID := uuid.New()
 	appID := int64(0)
 
-	tokenStr, err := mgr.SignAccessToken(userUUID[:], sessionID, appID, "192.168.1.10:8080", "Agent/1.0")
+	tokenStr, err := mgr.Sign(userUUID[:], sessionID, appID, "192.168.1.10:8080", "Agent/1.0")
 	if err != nil {
 		t.Fatalf("HMAC SignAccessToken failed: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestHMACSignAndParseWithRotation(t *testing.T) {
 	}
 
 	// Token signed with previous secret should still verify during rotation window.
-	oldSigner := NewHMACManager(
+	oldSigner := NewHMACSinger(
 		WithHMACSigningSecret(testHMACSecretOld),
 		WithHMACIssuer("ykw-auth"),
 		WithHMACAudience("ykw-api"),
@@ -203,7 +203,7 @@ func TestHMACSignAndParseWithRotation(t *testing.T) {
 		WithHMACFingerprintSecret(testFingerprintSecret),
 		WithHMACEnforceFingerprint(true),
 	)
-	rotatedToken, err := oldSigner.SignAccessToken(userUUID[:], sessionID, appID, "192.168.1.10", "Agent/1.0")
+	rotatedToken, err := oldSigner.Sign(userUUID[:], sessionID, appID, "192.168.1.10", "Agent/1.0")
 	if err != nil {
 		t.Fatalf("oldSigner SignAccessToken failed: %v", err)
 	}
@@ -220,10 +220,10 @@ func TestHMACSignAndParseWithRotation(t *testing.T) {
 func TestFingerprintValidation(t *testing.T) {
 	ctx := context.Background()
 	priv := mustGenerateRSAKey(t)
-	mgr, appID, _ := newTestManager(t, priv, true)
+	mgr, appID, _ := newTestAsymmetricSinger(t, priv, true)
 
 	uid := uuid.New()
-	tokenStr, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, "192.168.10.2", "Browser/1.0")
+	tokenStr, err := mgr.Sign(ctx, uid[:], uuid.New(), appID, "192.168.10.2", "Browser/1.0")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestFingerprintValidation(t *testing.T) {
 func TestEnforceFingerprintRejectsMissingClaim(t *testing.T) {
 	ctx := context.Background()
 	priv := mustGenerateRSAKey(t)
-	mgr, _, kid := newTestManager(t, priv, true)
+	mgr, _, kid := newTestAsymmetricSinger(t, priv, true)
 
 	now := time.Now().UTC()
 	rawToken, err := jwtlib.NewBuilder().
@@ -281,7 +281,7 @@ func TestEnforceFingerprintRejectsMissingClaim(t *testing.T) {
 func TestParseErrors(t *testing.T) {
 	ctx := context.Background()
 	priv := mustGenerateRSAKey(t)
-	mgr, appID, kid := newTestManager(t, priv, false)
+	mgr, appID, kid := newTestAsymmetricSinger(t, priv, false)
 
 	_, err := mgr.Parse(ctx, "not-a-jwt", "127.0.0.1", "ua")
 	if !errors.Is(err, ErrInvalidToken) {
@@ -322,7 +322,7 @@ func TestParseErrors(t *testing.T) {
 	}
 
 	uid := uuid.New()
-	validToken, err := mgr.SignAccessToken(ctx, uid[:], uuid.New(), appID, "127.0.0.1", "ua")
+	validToken, err := mgr.Sign(ctx, uid[:], uuid.New(), appID, "127.0.0.1", "ua")
 	if err != nil {
 		t.Fatalf("SignAccessToken failed: %v", err)
 	}

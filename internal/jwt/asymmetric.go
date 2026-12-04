@@ -20,7 +20,7 @@ var (
 	ErrFingerprintMismatch = errors.New("client fingerprint mismatch")
 )
 
-type Manager struct {
+type AsymmetricSinger struct {
 	keys               KeyProvider
 	issuer             string
 	audience           string
@@ -30,34 +30,34 @@ type Manager struct {
 	enforceFingerprint bool
 }
 
-type Option func(*Manager)
+type Option func(*AsymmetricSinger)
 
 func WithIssuer(issuer string) Option {
-	return func(m *Manager) { m.issuer = issuer }
+	return func(m *AsymmetricSinger) { m.issuer = issuer }
 }
 
 func WithAudience(aud string) Option {
-	return func(m *Manager) { m.audience = aud }
+	return func(m *AsymmetricSinger) { m.audience = aud }
 }
 
 func WithLeeway(d time.Duration) Option {
-	return func(m *Manager) { m.leeway = d }
+	return func(m *AsymmetricSinger) { m.leeway = d }
 }
 
 func WithAccessTokenTTL(d time.Duration) Option {
-	return func(m *Manager) { m.accessTokenTTL = d }
+	return func(m *AsymmetricSinger) { m.accessTokenTTL = d }
 }
 
 func WithFingerprintSecret(secret string) Option {
-	return func(m *Manager) { m.fingerprintSecret = secret }
+	return func(m *AsymmetricSinger) { m.fingerprintSecret = secret }
 }
 
 func WithEnforceFingerprint(enforce bool) Option {
-	return func(m *Manager) { m.enforceFingerprint = enforce }
+	return func(m *AsymmetricSinger) { m.enforceFingerprint = enforce }
 }
 
-func New(keys KeyProvider, opts ...Option) *Manager {
-	m := &Manager{keys: keys}
+func NewAsymmetricSinger(keys KeyProvider, opts ...Option) *AsymmetricSinger {
+	m := &AsymmetricSinger{keys: keys}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(m)
@@ -66,11 +66,11 @@ func New(keys KeyProvider, opts ...Option) *Manager {
 	return m
 }
 
-func (m *Manager) SignAccessToken(ctx context.Context, userUUID []byte, sessionID uuid.UUID, appID int64, ip, userAgent string) (string, error) {
-	return m.sign(ctx, userUUID, sessionID, appID, m.accessTokenTTL, ip, userAgent)
+func (m *AsymmetricSinger) Sign(ctx context.Context, userUUID []byte, sessionIdentity uuid.UUID, appID int64, ip, userAgent string) (string, error) {
+	return m.sign(ctx, userUUID, sessionIdentity, appID, m.accessTokenTTL, ip, userAgent)
 }
 
-func (m *Manager) sign(ctx context.Context, userUUID []byte, sessionID uuid.UUID, appID int64, ttl time.Duration, ip, userAgent string) (string, error) {
+func (m *AsymmetricSinger) sign(ctx context.Context, userUUID []byte, sessionIdentity uuid.UUID, appID int64, ttl time.Duration, ip, userAgent string) (string, error) {
 	if m.keys == nil {
 		return "", fmt.Errorf("key provider is not configured")
 	}
@@ -113,7 +113,7 @@ func (m *Manager) sign(ctx context.Context, userUUID []byte, sessionID uuid.UUID
 		IssuedAt(now).
 		Expiration(now.Add(ttl)).
 		Claim("app_id", appID).
-		Claim("sid", sessionID.String()).
+		Claim("sid", sessionIdentity.String()).
 		Claim("fp", fp).
 		Issuer(m.issuer).
 		Audience([]string{m.audience})
@@ -131,7 +131,7 @@ func (m *Manager) sign(ctx context.Context, userUUID []byte, sessionID uuid.UUID
 	return string(signed), nil
 }
 
-func (m *Manager) Parse(ctx context.Context, tokenString string, currentIP, currentUserAgent string) (*Claims, error) {
+func (m *AsymmetricSinger) Parse(ctx context.Context, tokenString string, currentIP, currentUserAgent string) (*Claims, error) {
 	if m.keys == nil {
 		return nil, fmt.Errorf("key provider is not configured")
 	}
